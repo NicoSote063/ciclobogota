@@ -1,0 +1,103 @@
+name: Actualizar mapas y publicar
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Día 5 de cada mes a las 4:00 a. m. de Bogotá (09:00 UTC).
+    # El IDU publica la red de ciclorrutas cada trimestre; OSM cambia a diario.
+    - cron: "0 9 5 * *"
+  workflow_dispatch:
+    inputs:
+      actualizar_datos:
+        description: "Volver a descargar OSM, IDU e IDRD y reconstruir el grafo"
+        type: boolean
+        default: true
+  # Atajos propuestos desde la app: al ponerle la etiqueta "aprobado" a un issue se agregan al mapa
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  issues: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  datos:
+    # En un push normal solo se publica el código; los datos se reconstruyen por calendario, a mano o al aprobar un atajo.
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.actualizar_datos) ||
+      (github.event_name == 'issues' && github.event.label.name == 'aprobado')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r pipeline/requirements.txt
+      - name: Agregar el atajo aprobado
+        id: atajo
+        if: github.event_name == 'issues'
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python pipeline/add_atajo.py
+      - name: Construir grafo de rutas
+        run: python pipeline/build.py --cache /tmp/cb-cache --out data --refresh
+      - name: Guardar datos nuevos en el repositorio
+        env:
+          NOMBRE: ${{ steps.atajo.outputs.nombre }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data pipeline/atajos.geojson
+          if git diff --cached --quiet; then
+            echo "Sin cambios en los datos"
+          elif [ -n "$ISSUE_NUMBER" ]; then
+            git commit -m "Atajo #$ISSUE_NUMBER: $NOMBRE"
+            git push
+          else
+            git commit -m "Datos actualizados $(date -u +%Y-%m-%d)"
+            git push
+          fi
+      - name: Avisar en el issue
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "¡Gracias! El atajo ya quedó en el mapa de CicloBogotá; llega a todos la próxima vez que abran la app."
+          gh issue close "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+
+  publicar:
+    needs: datos
+    if: >-
+      always() &&
+      (needs.datos.result == 'success' || (needs.datos.result == 'skipped' && github.event_name != 'issues'))
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Preparar sitio
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js css js icons data _site/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

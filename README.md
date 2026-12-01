@@ -1,0 +1,95 @@
+# CicloBogotá 🚲
+
+Aplicación web para el celular que calcula **rutas en bicicleta por Bogotá**. Prioriza las ciclorrutas, los bicicarriles y, los domingos y festivos, la **Ciclovía**.
+
+- **Tres opciones de ruta:** *Más segura*, *Más rápida* y *Más fluida* (la de menos semáforos y menos tramos caminando con la bici). Cada una muestra minutos, kilómetros, semáforos y porcentaje del recorrido protegido.
+- **Paradas:** hasta 5 paradas intermedias en el orden que elijas; la navegación avisa al llegar a cada una.
+- **Salir ya o planear para otro día:** eliges la hora de **salida** o la de **llegada** (la app calcula a qué hora salir) y la ruta indica si va **con Ciclovía** o solo por ciclorrutas, según si la Ciclovía está activa a la hora en que sales. Por ejemplo, hoy la ruta del domingo con Ciclovía. Las rutas se guardan (cualquier día, domingos y festivos, días de la semana o una fecha) y aparecen en *Para hoy* cuando toca.
+- **Lugares favoritos** con nombre e ícono (Casa, Trabajo, la novia…), a un toque desde la pantalla principal.
+- **Modifica la ruta a tu gusto:** arrastra la línea de la ruta hacia la calle por donde prefieres ir (con el dedo: mantenla presionada un momento y arrástrala; o toca **Modificar la ruta** y arrástrala directamente o toca el mapa por donde quieres pasar). Cada cambio deja un círculo blanco que se puede mover o quitar. *Tu ruta* aparece junto a la recomendada con la diferencia de tiempo y distancia, se puede guardar y la navegación la respeta (también al recalcular).
+- **Atajos:** cruces prácticos por parques, plazoletas o andenes que no están en los mapas oficiales. Los dibujas en la app (**✏️ Dibujar un atajo** en la pantalla principal, al tocar un punto del mapa, al modificar una ruta, en el menú de capas o en *Guardados*), tus rutas los usan de inmediato y puedes proponerlos para todos.
+- **Colores:** la red de ciclorrutas existente se ve en **verde**, el color de la app (continuo = ciclorruta, rayas = bicicarril, delgado = vía compartida, puntos = atajo) y se atenúa cuando hay una ruta. La **ruta** va encima, con borde blanco, en otros colores por tramo: azul para ciclorruta, celeste para bicicarril, morado oscuro para Ciclovía, rosado para atajo, amarillo para calle tranquila, naranja para calle con tráfico y rojo para avenida sin cicloinfraestructura. Cuando hay Ciclovía (o planeas para esa hora), sus corredores se resaltan solos como una **franja morada con bordes**.
+- **Búsqueda de direcciones al estilo bogotano:** `Calle 72 # 10-34`, `Cra 7 con Calle 45`, `Av. Boyacá # 63-21`. También busca lugares por nombre.
+- **Navegación en vivo:** sigue tu GPS, da instrucciones de giro por voz y recalcula la ruta si te sales de ella.
+- **Ciclovía automática:** se activa los domingos y festivos de Colombia de 7 a. m. a 2 p. m. También puedes planear una ruta como si estuviera activa.
+- **Funciona sin conexión** después de la primera carga, porque las rutas se calculan en el propio celular.
+
+## Instalar en el celular
+
+1. Abre el enlace de la app en el navegador del celular (Chrome en Android, Safari en iPhone).
+2. **Android:** menú ⋮ → *Agregar a pantalla principal* / *Instalar app*.
+   **iPhone:** botón Compartir → *Agregar a inicio*.
+3. Ábrela desde el ícono y acepta el permiso de ubicación.
+
+## ¿De dónde salen los datos y cómo se actualizan?
+
+| Fuente | Qué aporta | Licencia |
+|---|---|---|
+| [IDU – Red de Biciusuarios](https://datosabiertos.bogota.gov.co/dataset/red-biciusuarios-bogota-d-c) | Tipo oficial de cada tramo (ciclorruta, bicicarril, vía compartida…). Se publica cada trimestre. | CC BY 4.0 |
+| [IDRD – Ciclovía](https://datosabiertos.bogota.gov.co/dataset/ciclovia-bogota-d-c-area-urbana) | Los 16 corredores de la Ciclovía y su horario. | CC BY 4.0 |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Todas las calles, para poder llegar a cualquier dirección, y los semáforos. | ODbL |
+| [`pipeline/atajos.geojson`](pipeline/atajos.geojson) | Atajos de la comunidad aprobados. | ODbL / CC BY 4.0 |
+
+Un flujo de GitHub Actions ([`publicar.yml`](.github/workflows/publicar.yml)) corre **el día 5 de cada mes**. Descarga de nuevo las tres fuentes, reconstruye el grafo de rutas (`data/`) y publica la app. Cuando un usuario abre la app, esta detecta la versión nueva y descarga el mapa actualizado.
+
+Para forzar una actualización, por ejemplo después de obras importantes: pestaña **Actions** → *Actualizar mapas y publicar* → **Run workflow**.
+
+### Cómo se combinan las fuentes
+
+1. Las calles de OSM forman la base del grafo.
+2. Cada tramo de la red del IDU se cruza con OSM. Las vías de OSM que coinciden toman el tipo oficial del IDU. Los tramos oficiales que no existen en OSM se agregan como vías nuevas y se conectan con las calles cercanas.
+3. Las calles que coinciden con un corredor de Ciclovía quedan marcadas. Mientras la Ciclovía está activa, se tratan como vías exclusivas para bici en ambos sentidos.
+4. Los atajos de la comunidad se agregan como senderos (se recorren despacio) y se unen a las calles que cruzan.
+5. Los semáforos de OSM marcan las intersecciones; los de una misma esquina (calzadas dobles) cuentan como uno solo. Cada semáforo suma en promedio 20 s al tiempo estimado.
+6. Cada tipo de vía tiene un "costo por metro" distinto en cada perfil, y cada semáforo un costo fijo (ver `PROFILES` en [`js/graph.js`](js/graph.js)). Por ejemplo, en *Más segura* una avenida sin cicloinfraestructura cuesta 4,5 veces más que una ciclorruta, y en *Más fluida* un semáforo equivale a desviarse unos 320 m.
+
+> Los semáforos dependen de lo que esté mapeado en OpenStreetMap: en algunos cruces de ciclorruta todavía no aparecen.
+
+### Atajos propuestos por los usuarios
+
+1. En la app: **✏️ Dibujar un atajo** (pantalla principal, al tocar un punto del mapa, al modificar una ruta, menú de capas o *Guardados*), tocar el mapa punto por punto empezando y terminando sobre una ciclorruta o calle, y **Listo**.
+2. El atajo funciona de inmediato en ese celular. Con **Proponer en GitHub** se abre un issue con el atajo listo (también se puede enviar por WhatsApp a quien mantiene el proyecto).
+3. Quien mantiene el repositorio lo revisa y le pone la etiqueta **`aprobado`**. El flujo de Actions lo agrega a `pipeline/atajos.geojson` ([`add_atajo.py`](pipeline/add_atajo.py)), reconstruye el mapa, lo publica y cierra el issue.
+
+También se puede editar `pipeline/atajos.geojson` a mano (cada atajo es una `LineString` con `nombre` y `nota`).
+
+## Desarrollo
+
+No necesita Node ni compilación: es HTML, CSS y JavaScript con módulos ES. El procesamiento de datos usa Python.
+
+```bash
+# Reconstruir los datos (descarga ~100 MB de OSM la primera vez)
+pip install -r pipeline/requirements.txt
+python pipeline/build.py
+
+# Servir la app localmente
+python -m http.server 8765
+# Abrir http://localhost:8765
+#   ?sim                         → simula el recorrido para probar la navegación
+#   ?from=lon,lat&to=lon,lat     → calcula una ruta directamente
+#   &via=lon,lat;lon,lat         → con paradas
+#   &pasar=lon,lat;lon,lat       → ruta modificada que pasa por esos puntos
+#   &plan=2026-12-06T07:00       → como si salieras ese día y hora
+#   &llegar=2026-12-06T09:00     → para llegar a esa hora
+```
+
+Estructura:
+
+```
+index.html, css/, js/     App (MapLibre GL + motor de rutas A* propio)
+  js/graph.js             Grafo binario, perfiles de costo y A*
+  js/geocode.js           Direcciones bogotanas y búsqueda de lugares (Photon)
+  js/nav.js               Instrucciones de giro y navegación en vivo
+  js/holidays.js          Festivos de Colombia y horario de Ciclovía
+sw.js                     Funcionamiento sin conexión
+pipeline/                 Descarga y construcción del grafo (Python)
+  pipeline/atajos.geojson Atajos de la comunidad
+  pipeline/add_atajo.py   Agrega un atajo aprobado desde un issue
+data/                     Grafo generado (se publica con la app)
+```
+
+## Licencia
+
+Código bajo licencia MIT. Los archivos de `data/` derivan de OpenStreetMap (© colaboradores de OpenStreetMap, ODbL) y de datos abiertos de Bogotá (IDU, IDRD, CC BY 4.0).
+
+> Las rutas son sugerencias. Respeta las señales de tránsito, usa casco y ten en cuenta obras y cierres que aún no estén en los datos.

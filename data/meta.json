@@ -1,0 +1,160 @@
+{
+ "version": "202612010028",
+ "generado": "2026-12-01T00:28:49+00:00",
+ "formato": 2,
+ "fuentes": {
+  "osm": {
+   "nombre": "OpenStreetMap",
+   "licencia": "ODbL",
+   "fecha": "2026-11-28T17:21:27Z",
+   "url": "https://www.openstreetmap.org/copyright"
+  },
+  "idu": {
+   "dataset": "Red Biciusuarios . Bogotá D.C",
+   "organizacion": "Instituto de Desarrollo Urbano - IDU",
+   "licencia": "Creative Commons Attribution 4.0",
+   "actualizado": "2026-11-25T03:34:37.457654",
+   "url": "https://datosabiertos.bogota.gov.co/dataset/red-biciusuarios-bogota-d-c"
+  },
+  "idrd": {
+   "dataset": "Ciclovía. Bogotá D.C.",
+   "organizacion": "Instituto Distrital de Recreación y Deporte - IDRD",
+   "licencia": "Creative Commons Attribution 4.0",
+   "actualizado": "2026-07-31T12:43:09.752178",
+   "url": "https://datosabiertos.bogota.gov.co/dataset/ciclovia-bogota-d-c-area-urbana"
+  }
+ },
+ "estadisticas": {
+  "nodos": 134357,
+  "tramos": 187135,
+  "km_segregada": 613,
+  "km_bicicarril": 74,
+  "km_compartida": 85,
+  "km_idu_agregados": 35,
+  "semaforos": 2057,
+  "atajos": 1
+ },
+ "ciclovia": [
+  {
+   "id": "TRM01",
+   "nombre": "Norte 1",
+   "direccion": "Av. Boyacá entre Cl 66A y Cl 170",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM02",
+   "nombre": "Norte 2",
+   "direccion": "Cl 116 entre Kr 7 y Av. Boyacá, Kr  15 y Av. Córdoba entre Cl 116 y Cl 127",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM03",
+   "nombre": "Norte 3",
+   "direccion": "Kr 7 y Kr 15 entre Cl 72 y Cl 116",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM04",
+   "nombre": "Norte 4",
+   "direccion": "Kr 9 entre Cl 134 y Cl 170, Cl 170 entre Kr 9 y Kr 92 y Cl 147 entre Kr 9 y Kr 19",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM05",
+   "nombre": "Norte 5",
+   "direccion": "Cl 72 entre Kr 7 y Kr 58, Kr 58 entre Cl 66B y Cl 72, Cl 66B entre Kr 58 y Kr 60, y Kr 60 entre Cl 26 y Cl 66B",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM06",
+   "nombre": "Centro 1",
+   "direccion": "Av. Boyacá entre Cl 44 sur y Cl 66A",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM07",
+   "nombre": "Centro 2",
+   "direccion": "Kr 50 entre Autopista Sur y Cl 6, Cl 13 y Av. Américas entre Kr 50 y Kr 43, Kr 43 entre Cl 13 y Av. Américas, Kr 50 entre Av. Américas y Cl 44, y Cl 44 entre Kr 50 y Kr 60",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM08",
+   "nombre": "Centro 3",
+   "direccion": "Kr 6 entre Cl 22 sur y Cl 12 sur, Kr 7 entre Cl 12 sur y Cl 6B, Cl 6B y Cl 10 entre Kr 7 y Kr 6, Kr 6 entre Cl 6B y Cl 10, y Kr 7 entre Cl 10 y Cl 72",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM09",
+   "nombre": "Centro 4",
+   "direccion": "Cl 26 entre Kr 7 y Kr 60",
+   "horario": "6:30 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM10",
+   "nombre": "Centro 5",
+   "direccion": "Cl 26 entre Kr 60 y Kr 96I",
+   "horario": "6:30 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM11",
+   "nombre": "Centro 6",
+   "direccion": "Vía ascenso Parque Nacional entre la Av. Circunvalar y la Kr 5, Cl 36 y Cl 39 entre Kr 7 y Kr 5, Dg 40 entre Kr 7 y Kr 19, Dg 42A entre Kr 19 y Kr 22, Cl 42 entre Kr 22 y KR 24, Kr 24 entre Cl 45 y Cl 37, y Cl 37 entre Kr 24 y Cl 26",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM12",
+   "nombre": "Sur 1",
+   "direccion": "Av. Boyacá con Cl 39B Sur, Cl 40 Sur con Kr 72K , Dg 40 Sur con Cl 40C Sur, Kr 78 con Dg 44 Sur, Kr 77Y Bis con Cl 44 Sur, Kr 77K con Cl 52A Sur, Kr 77V Bis A con Dg 54A Sur, Kr 78 con Cl 57A Sur, Kr 80 con Cl 57A Sur, Kr 80 con Cl 59 Sur , Kr 80H con Cl 59 Sur, Tv 80H con Dg 69B Sur, Cl 65J Sur con Kr 77L, Cl 58 con Kr 7 (Soacha)",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM13",
+   "nombre": "Sur 2",
+   "direccion": "Av. Boyacá entre Cl 71F sur y Cl 44 sur",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos, Parcial en plan retorno"
+  },
+  {
+   "id": "TRM14",
+   "nombre": "Sur 3",
+   "direccion": "Cl 17 sur entre Kr 6 y Autopista Sur, Dg 16 sur entre Autopista Sur y Kr 50, Cl 39A sur entre Kr 50 y Kr 51, Kr 51 entre Cl 39A sur y Cl 42 sur, Cl 42 sur entre Kr 51 y Kr 68, Cl 39F sur entre Kr 68 y Kr 68A, Kr 68A entre Cl 39F sur y Cl 39 sur, Cl 39 sur entre Kr 68A y Kr 68L, Kr 68L entre Cl 39 Sur y Av. Boyacá",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM15",
+   "nombre": "Sur 4",
+   "direccion": "Kr 24 entre Av. Boyacá y Cl 44 sur, Cl 44 sur entre Kr 24 y Kr 33, Tv 42 entre Kr 33 y Dg 39A sur, Kr 50 entre Dg 39A sur y Autopista Norte",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  },
+  {
+   "id": "TRM16",
+   "nombre": "Sur 5",
+   "direccion": "Av. Guayacanes entre Av. Boyacá y Av. Tintal, Av Tintal entre Av. Guayacanes y Cl 6D, Cl 6D entre Av. Tintal y Ciclorruta Alameda, Ciclorruta Alameda entre Cl 6D y Cl 49 sur, Kr 95 A entre Cl 49 sur y Cl 54 sur, Cl 54 sur entre Kr 95A y Kr 100",
+   "horario": "7:00 a 14:00",
+   "estado": "Activa domingos y festivos"
+  }
+ ],
+ "atajos": [
+  {
+   "nombre": "Atajo Gobernación",
+   "nota": "Une el final de la ciclorruta de la Calle 24A con la ciclorruta de la Av. Carrera 50: cruza la Carrera 51 y pasa el Canal San Francisco por el puente peatonal de la Av. Calle 24."
+  }
+ ],
+ "bytes": {
+  "graph": 2368972
+ }
+}

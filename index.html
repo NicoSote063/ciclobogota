@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e9f6e">
+  <meta name="description" content="Rutas seguras en bicicleta por Bogotá usando ciclorrutas y Ciclovía.">
+  <title>CicloBogotá</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CicloBogotá">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="map" aria-label="Mapa de Bogotá"></div>
+
+  <!-- Barra superior: origen / destino -->
+  <header id="topbar">
+    <div class="search-card">
+      <div class="fields">
+        <button id="fromBtn" class="field"><span class="dot dot-from"></span><span id="fromLabel">Mi ubicación</span></button>
+        <div id="stopsList"></div>
+        <button id="toBtn" class="field"><span class="dot dot-to"></span><span id="toLabel" class="placeholder">¿A dónde vas?</span></button>
+        <button id="addStopBtn" class="field add-stop hidden"><span class="plus">+</span><span>Agregar parada</span></button>
+      </div>
+      <button id="swapBtn" class="icon-btn" aria-label="Intercambiar origen y destino">
+        <svg viewBox="0 0 24 24"><path d="M7 4v13M7 17l-3-3M7 17l3-3M17 20V7M17 7l-3 3M17 7l3 3"/></svg>
+      </button>
+    </div>
+    <div class="chips">
+      <button id="cvChip" class="chip" aria-haspopup="true"></button>
+      <button id="planChip" class="chip" aria-haspopup="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="planLabel">Salir ya</span></button>
+    </div>
+    <div id="favChips" class="chips fav-chips hidden"></div>
+  </header>
+
+  <!-- Modo para dibujar un atajo -->
+  <section id="drawBar" class="draw-bar hidden" aria-live="polite">
+    <div class="draw-title">Dibuja tu atajo</div>
+    <div id="drawHint" class="draw-hint">Toca el mapa punto por punto. Empieza y termina sobre una ciclorruta o calle.</div>
+  </section>
+  <section id="drawActions" class="draw-actions hidden">
+    <button id="drawUndo" class="btn-secondary">Deshacer</button>
+    <button id="drawCancel" class="btn-secondary">Cancelar</button>
+    <button id="drawDone" class="btn-primary">Listo</button>
+  </section>
+
+  <!-- Modo para modificar la ruta arrastrándola -->
+  <section id="editBar" class="draw-bar edit-bar hidden" aria-live="polite">
+    <div class="draw-title">Modifica tu ruta</div>
+    <div id="editHint" class="draw-hint">Arrastra la línea azul hacia la calle por donde prefieres ir, o toca el mapa por donde quieres pasar.</div>
+    <button id="editDrawSc" class="bar-link">✏️ ¿Cruzas por un parque o un andén? Dibuja un atajo</button>
+  </section>
+  <section id="editActions" class="draw-actions hidden">
+    <button id="editUndo" class="btn-secondary">Deshacer</button>
+    <button id="editReset" class="btn-secondary">Original</button>
+    <button id="editDone" class="btn-primary">Listo</button>
+  </section>
+
+  <!-- Botones flotantes -->
+  <div id="fabs">
+    <button id="layersBtn" class="fab" aria-label="Capas del mapa">
+      <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>
+    </button>
+    <button id="savedBtn" class="fab" aria-label="Mis lugares, rutas y atajos">
+      <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></svg>
+    </button>
+    <button id="locateBtn" class="fab" aria-label="Centrar en mi ubicación">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+    </button>
+  </div>
+
+  <!-- Menú de capas -->
+  <div id="layersMenu" class="popover hidden" role="menu">
+    <label><input type="checkbox" id="lyrBike" checked> Red de ciclorrutas (verde)</label>
+    <div class="net-legend" aria-hidden="true">
+      <span><i class="ln"></i>Ciclorruta</span><span><i class="ln dash"></i>Bicicarril</span>
+      <span><i class="ln thin"></i>Vía compartida</span><span><i class="ln dot"></i>Atajo</span>
+    </div>
+    <label><input type="checkbox" id="lyrCv"> <i class="ln band"></i> Corredores de Ciclovía</label>
+    <p class="small net-note">Cuando hay Ciclovía sus corredores se resaltan solos en morado. Tu ruta se dibuja encima en azul, con borde blanco.</p>
+    <label><input type="checkbox" id="lyrSig"> Semáforos en la ruta</label>
+    <button id="drawBtn" class="link">✏️ Dibujar un atajo</button>
+    <button id="aboutBtn" class="link">Acerca de los datos</button>
+  </div>
+
+  <!-- Menú de ciclovía -->
+  <div id="cvMenu" class="popover hidden" role="menu">
+    <p class="pop-title">Ciclovía (domingos y festivos, 7 a. m.–2 p. m.)</p>
+    <label><input type="radio" name="cvmode" value="auto" checked> Automático según día y hora</label>
+    <label><input type="radio" name="cvmode" value="on"> Planear como si estuviera activa</label>
+    <label><input type="radio" name="cvmode" value="off"> No usar la Ciclovía</label>
+  </div>
+
+  <!-- Menú de hora de salida -->
+  <div id="planMenu" class="popover hidden" role="menu">
+    <p class="pop-title">¿Cuándo vas?</p>
+    <button class="opt" data-plan="now">Ya · salir ahora</button>
+    <button class="opt" data-plan="cv" id="planCvOpt">Próxima Ciclovía</button>
+    <p class="pop-title">O elige día y hora</p>
+    <div class="seg plan-mode" id="planMode" role="radiogroup">
+      <button data-mode="depart" role="radio">Salir a las</button>
+      <button data-mode="arrive" role="radio">Llegar a las</button>
+    </div>
+    <div class="plan-custom">
+      <input type="date" id="planDate" aria-label="Fecha">
+      <input type="time" id="planTime" aria-label="Hora" step="300">
+    </div>
+    <button id="planOk" class="btn-primary">Planear salida</button>
+  </div>
+
+  <!-- Hoja inferior -->
+  <section id="sheet" class="sheet hidden" aria-live="polite">
+    <div class="grab"></div>
+    <div id="sheetBody"></div>
+  </section>
+
+  <!-- Búsqueda -->
+  <section id="search" class="overlay hidden" role="dialog" aria-label="Buscar">
+    <div class="search-head">
+      <button id="searchBack" class="icon-btn" aria-label="Volver">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <input id="searchInput" type="search" placeholder="Dirección o lugar" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="search-quick">
+      <button id="useGps" class="quick hidden"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Mi ubicación</button>
+      <button id="pickOnMap" class="quick"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>Elegir en el mapa</button>
+    </div>
+    <p id="searchHint" class="hint">Ejemplos: <b>Calle 72 # 10-34</b> · <b>Cra 7 con Calle 45</b> · <b>Parque Simón Bolívar</b></p>
+    <ul id="results" class="results"></ul>
+  </section>
+
+  <!-- Navegación -->
+  <section id="navTop" class="nav-top hidden" aria-live="polite">
+    <div id="navIcon" class="nav-icon"></div>
+    <div class="nav-text">
+      <div id="navDist" class="nav-dist"></div>
+      <div id="navInstr" class="nav-instr"></div>
+    </div>
+  </section>
+  <section id="navBottom" class="nav-bottom hidden">
+    <div class="nav-stats">
+      <div><b id="navRemTime">–</b><span>restante</span></div>
+      <div><b id="navRemDist">–</b><span>distancia</span></div>
+      <div><b id="navEta">–</b><span>llegada</span></div>
+    </div>
+    <div class="nav-actions">
+      <button id="voiceBtn" class="icon-btn" aria-label="Voz"></button>
+      <button id="recenterBtn" class="btn-secondary hidden">Centrar</button>
+      <button id="endNavBtn" class="btn-danger">Terminar</button>
+    </div>
+  </section>
+
+  <div id="loading" class="loading">
+    <div class="loading-card">
+      <img src="icons/icon-192.png" alt="" width="64" height="64">
+      <h1>CicloBogotá</h1>
+      <p id="loadingText">Cargando el mapa de ciclorrutas…</p>
+      <div class="progress"><div id="loadingBar"></div></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <dialog id="about">
+    <h2>Acerca de CicloBogotá</h2>
+    <p>Rutas en bicicleta que priorizan ciclorrutas, bicicarriles y, los domingos y festivos, la Ciclovía. Las rutas se calculan en tu celular.</p>
+    <div id="aboutData"></div>
+    <p class="small">Las rutas son sugerencias: respeta las señales de tránsito, usa casco y verifica el estado de las vías (obras, cierres).</p>
+    <form method="dialog"><button class="btn-primary">Cerrar</button></form>
+  </dialog>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "name": "Atajos de la comunidad CicloBogotá",
+  "description": "Cruces prácticos para bicicleta (parques, plazoletas, andenes cortos) que no aparecen en OpenStreetMap ni en la red del IDU. Cada atajo es una LineString [lon, lat] que empieza y termina sobre una ciclorruta o calle. Se agregan desde la app con 'Proponer para todos' o editando este archivo.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "nombre": "Atajo Gobernación",
+        "nota": "Une el final de la ciclorruta de la Calle 24A con la ciclorruta de la Av. Carrera 50: cruza la Carrera 51 y pasa el Canal San Francisco por el puente peatonal de la Av. Calle 24.",
+        "agregado": "2026-11-30"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-74.09758, 4.63966],
+          [-74.09748, 4.63952],
+          [-74.09740, 4.63932],
+          [-74.09737, 4.63912],
+          [-74.09752, 4.63888],
+          [-74.09764, 4.63852],
+          [-74.09778, 4.63819],
+          [-74.09767, 4.63805],
+          [-74.09761, 4.63799],
+          [-74.09756, 4.63788]
+        ]
+      }
+    }
+  ]
+}
