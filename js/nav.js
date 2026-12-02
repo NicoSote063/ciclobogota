@@ -5,6 +5,7 @@ import { distM } from './graph.js';
 const CAT_LABEL = {
   ciclorruta: 'la ciclorruta', bicicarril: 'el bicicarril', ciclovia: 'la ciclovía',
   tranquila: 'la vía', trafico: 'la vía', avenida: 'la avenida', pie: 'el sendero peatonal', atajo: 'el atajo',
+  anden: 'el andén',
 };
 
 export function bearing(a, b) {
@@ -39,13 +40,15 @@ export function buildManeuvers(route, names, cvInfo, stops = []) {
   const steps = [];
   for (const s of route.segs) {
     const name = nm(s);
-    const key = s.cv ? 'cv' + s.cv : (s.cat === 'pie' ? 'pie|' : '') + (name ? 'n:' + name : 'c:' + s.cat);
+    const key = s.cv ? 'cv' + s.cv : (s.cat === 'pie' || s.cat === 'anden' ? s.cat + '|' : '') + (name ? 'n:' + name : 'c:' + s.cat);
     const last = steps[steps.length - 1];
     if (last && last.key === key) { last.i1 = s.i1; continue; }
     let label;
     if (s.cv) {
       const c = cvInfo && cvInfo[s.cv - 1];
       label = 'la Ciclovía' + (c && c.nombre ? ` (${c.nombre})` : '');
+    } else if (name && s.cat === 'anden') {
+      label = 'el andén de ' + name;
     } else if (name) {
       label = name + (s.cat === 'ciclorruta' && !/cicl/i.test(name) ? ' (ciclorruta)' : s.cat === 'bicicarril' ? ' (bicicarril)'
         : s.cat === 'atajo' ? (/atajo/i.test(name) ? ' (despacio)' : ' (atajo, despacio)') : '');
@@ -82,6 +85,7 @@ export function buildManeuvers(route, names, cvInfo, stops = []) {
     else if (abs < 145) { type = a > 0 ? 'right' : 'left'; verb = `Gira a la ${side} por`; }
     else { type = a > 0 ? 'sharp-right' : 'sharp-left'; verb = `Gira completamente a la ${side} por`; }
     if (st.cat === 'pie') verb = abs < 25 ? 'Bájate y camina con la bici por' : `Gira a la ${side} y camina con la bici por`;
+    if (st.cat === 'anden') verb = abs < 25 ? 'Sigue muy despacio por' : `Gira a la ${side} y sigue muy despacio por`;
     man.push({ type, text: `${verb} ${st.label}`, along: at, coord: coords[st.i0], label: st.label });
   }
   // Paradas intermedias (fin de cada tramo del viaje, menos el último)

@@ -1,10 +1,11 @@
 // CicloBogotá – service worker: funciona sin conexión y se actualiza sola.
-const SHELL = 'cb-shell-v5';
+const SHELL = 'cb-shell-v6';
 const DATA = 'cb-data';
 const TILES = 'cb-tiles';
 const MAX_TILES = 4000;
 const SHELL_FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/graph.js', 'js/geocode.js', 'js/holidays.js', 'js/nav.js',
+  'js/cloud.js', 'js/firebase-config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
@@ -30,6 +31,8 @@ self.addEventListener('fetch', (e) => {
     return e.respondWith(networkFirst(SHELL, req));
   }
   if (url.hostname === 'unpkg.com') return e.respondWith(cacheFirst(SHELL, req));
+  // SDK de Firebase (cuenta con Google): versión fija en la URL, caché primero
+  if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) return e.respondWith(cacheFirst(SHELL, req));
   if (url.hostname.endsWith('openfreemap.org') || url.hostname === 'tile.openstreetmap.org') {
     return e.respondWith(staleWhileRevalidate(TILES, req));
   }

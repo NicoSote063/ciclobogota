@@ -49,16 +49,17 @@
     <button id="drawDone" class="btn-primary">Listo</button>
   </section>
 
-  <!-- Modo para modificar la ruta arrastrándola -->
+  <!-- Paso 2: ajustar la ruta arrastrándola con el dedo -->
   <section id="editBar" class="draw-bar edit-bar hidden" aria-live="polite">
-    <div class="draw-title">Modifica tu ruta</div>
-    <div id="editHint" class="draw-hint">Arrastra la línea azul hacia la calle por donde prefieres ir, o toca el mapa por donde quieres pasar.</div>
+    <div id="editSteps"></div>
+    <div id="editHint" class="draw-hint">Arrastra la línea azul con el dedo hasta la calle o ciclorruta por donde prefieres ir.</div>
+    <div id="editIssue" class="edit-issue hidden"></div>
     <button id="editDrawSc" class="bar-link">✏️ ¿Cruzas por un parque o un andén? Dibuja un atajo</button>
   </section>
   <section id="editActions" class="draw-actions hidden">
     <button id="editUndo" class="btn-secondary">Deshacer</button>
     <button id="editReset" class="btn-secondary">Original</button>
-    <button id="editDone" class="btn-primary">Listo</button>
+    <button id="editDone" class="btn-primary">Listo ›</button>
   </section>
 
   <!-- Botones flotantes -->
@@ -78,9 +79,11 @@
   <div id="layersMenu" class="popover hidden" role="menu">
     <label><input type="checkbox" id="lyrBike" checked> Red de ciclorrutas (verde)</label>
     <div class="net-legend" aria-hidden="true">
-      <span><i class="ln"></i>Ciclorruta</span><span><i class="ln dash"></i>Bicicarril</span>
+      <span><i class="ln"></i>Ciclorruta</span><span><i class="ln dash"></i>Bicicarril (pintado)</span>
       <span><i class="ln thin"></i>Vía compartida</span><span><i class="ln dot"></i>Atajo</span>
+      <span><i class="ln-arrow">›</i>Un solo sentido</span><span><i class="ln anden"></i>Andén (en tu ruta)</span>
     </div>
+    <p class="small net-note">Toca cualquier línea verde para saber qué es y si es de un solo sentido.</p>
     <label><input type="checkbox" id="lyrCv"> <i class="ln band"></i> Corredores de Ciclovía</label>
     <p class="small net-note">Cuando hay Ciclovía sus corredores se resaltan solos en morado. Tu ruta se dibuja encima en azul, con borde blanco.</p>
     <label><input type="checkbox" id="lyrSig"> Semáforos en la ruta</label>

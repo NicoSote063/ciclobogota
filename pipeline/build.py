@@ -9,7 +9,10 @@ Une tres fuentes en un solo grafo que la app usa en el celular:
   3. Corredores de la Ciclovía del IDRD (domingos y festivos).
   4. Atajos de la comunidad (pipeline/atajos.geojson): cruces prácticos por parques,
      plazoletas o andenes que no aparecen en los mapas oficiales.
-  Además marca los semáforos de OSM para la ruta "Más fluida".
+  Además marca los semáforos de OSM para la ruta "Más fluida" y los andenes, que la app
+  usa solo como último recurso (despacio, el peatón tiene prioridad): los dibujados aparte
+  en OSM (footway=sidewalk / crossing) y, en las calles sin andén dibujado, uno "virtual"
+  a lo largo de la calle que se puede recorrer en ambos sentidos.
 
 Uso:
     python pipeline/build.py [--cache DIR] [--out data] [--refresh]
@@ -21,6 +24,7 @@ import gzip
 import json
 import math
 import os
+import re
 import struct
 import sys
 
@@ -57,6 +61,10 @@ PATH_TYPES = {RT_CYCLEWAY, RT_WALK, RT_SHARED, RT_TRACK}
 BI_NONE, BI_SEGREGATED, BI_PAINTED, BI_SHARED = range(4)
 # flags
 FL_FWD, FL_BWD, FL_IDU, FL_UNPAVED, FL_CONNECTOR, FL_SHORTCUT = 1, 2, 4, 8, 16, 32
+# FL_SIDEWALK: la calle tiene andén a lo largo (se puede ir despacio por él, en ambos sentidos).
+# FL_ANDEN: el tramo es un andén o cruce peatonal dibujado aparte en OSM (rt = RT_WALK, así las
+# versiones anteriores de la app lo tratan como "a pie").
+FL_SIDEWALK, FL_ANDEN = 64, 128
 # Semáforos: un nodo con semáforo a menos de SIG_R m de una intersección la marca;
 # las intersecciones marcadas a menos de SIG_CLUSTER m entre sí cuentan como una sola.
 SIG_R, SIG_CLUSTER, SIG_MID = 20.0, 35.0, 25.0
@@ -92,8 +100,32 @@ ROADS = {
 }
 
 
+SW_ROADS = {"residential", "unclassified", "road", "living_street", "tertiary", "secondary", "primary", "trunk"}
+NO_SW = ("no", "none", "separate")
+
+
+def has_sidewalk(t, hw):
+    """¿La calle tiene andén que no está dibujado aparte? (en Bogotá casi todas las calles lo tienen)"""
+    if hw not in SW_ROADS or t.get("foot") in ("no", "use_sidepath") or t.get("motorroad") == "yes":
+        return False
+    s = t.get("sidewalk", t.get("sidewalk:both", ""))
+    if s in NO_SW:
+        return False
+    left, right = t.get("sidewalk:left", ""), t.get("sidewalk:right", "")
+    if left in NO_SW and right in NO_SW:
+        return False
+    explicit = s in ("both", "left", "right", "yes") or left == "yes" or right == "yes"
+    # Puentes y túneles de avenidas suelen no tener andén
+    if not explicit and hw in ("trunk", "primary") and (t.get("bridge") or t.get("tunnel") or "no") != "no":
+        return False
+    return True
+
+
+STREET_NAME = re.compile(r"(Avenida|Calle|Carrera|Transversal|Diagonal|Autopista|Av\.|AK|AC|Cl\.?|Kr\.?|Tv\.?|Dg\.?)\s", re.I)
+
+
 def classify(t):
-    """Devuelve (rt, bi, fwd, bwd, unpaved) o None si la bici no puede usar la vía."""
+    """Devuelve (rt, bi, fwd, bwd, unpaved, flags extra) o None si la bici no puede usar la vía."""
     hw = t.get("highway")
     bic = t.get("bicycle", "")
     acc = t.get("access", "")
@@ -121,8 +153,13 @@ def classify(t):
     elif hw == "pedestrian":
         rt = RT_SHARED if bic in YES else RT_WALK
     elif hw == "footway":
-        if t.get("footway") in ("sidewalk", "crossing", "traffic_island", "access_aisle") and bic not in YES:
+        fw = t.get("footway")
+        if fw == "access_aisle" and bic not in YES:
             return None
+        # Andén o cruce peatonal: solo como último recurso, despacio. Muchos andenes de avenidas (p. ej. la NQS)
+        # están dibujados como sendero sin footway=sidewalk pero con el nombre de la vía: también son andén.
+        if bic not in YES and (fw in ("sidewalk", "crossing", "traffic_island") or (fw is None and STREET_NAME.match(t.get("name", "")))):
+            return RT_WALK, BI_NONE, True, True, unpaved, FL_ANDEN
         rt = RT_SHARED if bic in YES else RT_WALK
     elif hw in ("path", "bridleway"):
         rt = RT_WALK if bic == "no" else RT_SHARED
@@ -141,7 +178,8 @@ def classify(t):
         fwd = bwd = True
     if rt == RT_WALK:
         fwd = bwd = True
-    return rt, bi, fwd, bwd, unpaved
+    extra = FL_SIDEWALK if hw in ROADS and has_sidewalk(t, hw) else 0
+    return rt, bi, fwd, bwd, unpaved, extra
 
 
 # --- Índice espacial simple ---------------------------------------------------
@@ -364,13 +402,14 @@ def main():
         geom = el["geometry"]
         if len(nodes) < 2 or len(geom) != len(nodes) or any(g is None for g in geom):
             continue
+        rt, bi, fwd, bwd, unp, xfl = c
         for nid, g in zip(nodes, geom):
             coords[nid] = (g["lon"], g["lat"])
-            if fetch.is_signal(t):  # cruce de ciclorruta con semáforo
+            # cruce de ciclorruta con semáforo (los cruces peatonales ya traen el semáforo en su nodo)
+            if fetch.is_signal(t) and not xfl & FL_ANDEN:
                 signal_pts[nid] = (g["lon"], g["lat"])
-        rt, bi, fwd, bwd, unp = c
         ways.append({
-            "nodes": list(nodes), "rt": rt, "bi": bi, "fwd": fwd, "bwd": bwd, "unp": unp,
+            "nodes": list(nodes), "rt": rt, "bi": bi, "fwd": fwd, "bwd": bwd, "unp": unp, "xfl": xfl,
             "name": name_id(t), "seg_bi": [0] * (len(nodes) - 1), "seg_cv": [0] * (len(nodes) - 1),
             "idu": False, "conn": False, "atajo": False,
         })
@@ -394,7 +433,9 @@ def main():
     seg_rt = np.array([ways[w]["rt"] for w in seg_way], dtype=np.int8)
     seg_len = np.hypot(X2 - X1, Y2 - Y1)
     grid = SegGrid(X1, Y1, X2, Y2, cell=15.0)
-    is_path = np.isin(seg_rt, list(PATH_TYPES))
+    # Los andenes no participan en el cruce con el IDU ni en las conexiones de tramos nuevos y atajos
+    not_anden = np.array([not (ways[w]["xfl"] & FL_ANDEN) for w in seg_way], dtype=bool)
+    is_path = np.isin(seg_rt, list(PATH_TYPES)) & not_anden
     is_road = np.isin(seg_rt, list(ROAD_TYPES - {RT_TRACK}))
     print(f"   {len(seg_way)} segmentos indexados", flush=True)
 
@@ -514,7 +555,7 @@ def main():
         return None
 
     def nearest_osm_node(x, y, r):
-        idx, d = grid.nearest(x, y, r)
+        idx, d = grid.nearest(x, y, r, mask=not_anden)
         best, bd = None, r
         for s in idx[:12]:
             for (px, py, nid) in ((X1[s], Y1[s], ways[seg_way[s]]["nodes"][seg_i[s]]),
@@ -554,7 +595,7 @@ def main():
             hits = []
             if cand is not None:
                 for s in cand:
-                    if seg_rt[s] == RT_WALK:
+                    if seg_rt[s] == RT_WALK or not not_anden[s]:
                         continue
                     res = seg_intersection(ax, ay, bx, by, X1[s], Y1[s], X2[s], Y2[s])
                     if res:
@@ -571,7 +612,7 @@ def main():
                     nid = find_endpoint(x, y)
                     if nid is None and kind == "atajo":
                         # El atajo empieza o termina sobre una vía: se inserta un nodo en ella
-                        idx, d = grid.nearest(x, y, 25.0)
+                        idx, d = grid.nearest(x, y, 25.0, mask=not_anden)
                         if len(idx):
                             s = int(idx[0])
                             u = ((x - X1[s]) * (X2[s] - X1[s]) + (y - Y1[s]) * (Y2[s] - Y1[s])) / max(seg_len[s] ** 2, 1e-9)
@@ -634,7 +675,7 @@ def main():
 
     for aw in added_ways:
         n = len(aw["nodes"]) - 1
-        base = {"nodes": aw["nodes"], "fwd": True, "bwd": True, "unp": False, "seg_cv": [0] * n,
+        base = {"nodes": aw["nodes"], "fwd": True, "bwd": True, "unp": False, "xfl": 0, "seg_cv": [0] * n,
                 "idu": False, "conn": False, "atajo": False}
         if aw["kind"] == "conn":
             ways.append({**base, "rt": RT_SHARED, "bi": BI_NONE, "name": 0, "seg_bi": [0] * n, "conn": True})
@@ -647,7 +688,7 @@ def main():
     # ---- Nombrar ciclorrutas sin nombre con la calle paralela ---------------------------
     # (así la navegación dice "por Avenida Calle 80 (ciclorruta)" en vez de "por la ciclorruta")
     named_road = is_road & np.array([ways[w]["name"] > 0 for w in seg_way], dtype=bool)
-    n_named = 0
+    n_named = n_side = 0
     for w in ways:
         if w["name"] or w["conn"] or w["atajo"] or w["rt"] not in (RT_CYCLEWAY, RT_SHARED, RT_WALK):
             continue
@@ -663,24 +704,35 @@ def main():
             if c >= 0.6 * len(samples):
                 w["name"] = nid
                 n_named += 1
-    print(f"   {n_named} ciclorrutas/senderos sin nombre toman el nombre de la calle paralela", flush=True)
+                # Un sendero peatonal que va junto a una calle es su andén (p. ej. los de la NQS, dibujados
+                # aparte sin footway=sidewalk): se puede rodar por él despacio, no solo caminar
+                if w["rt"] == RT_WALK and not w["idu"] and not (w["xfl"] & FL_ANDEN) and not any(w["seg_bi"]):
+                    w["xfl"] |= FL_ANDEN
+                    n_side += 1
+    print(f"   {n_named} ciclorrutas/senderos sin nombre toman el nombre de la calle paralela"
+          f" ({n_side} senderos junto a una calle quedan como andén)", flush=True)
 
     # ---- Topología ------------------------------------------------------------------
     print("6/7 Construyendo el grafo", flush=True)
     use = collections.Counter()
+    use_road = collections.Counter()  # lo mismo sin contar los andenes
     for w in ways:
         ns = w["nodes"]
-        for nid in ns:
-            use[nid] += 1
-        use[ns[0]] += 1
-        use[ns[-1]] += 1
+        cnt = (use,) if w["xfl"] & FL_ANDEN else (use, use_road)
+        for c in cnt:
+            for nid in ns:
+                c[nid] += 1
+            c[ns[0]] += 1
+            c[ns[-1]] += 1
     vertex = {nid for nid, c in use.items() if c >= 2}
+    road_vertex = {nid for nid, c in use_road.items() if c >= 2}
     # cortar también donde cambia el tipo de tramo
     for w in ways:
         sb, sc, ns = w["seg_bi"], w["seg_cv"], w["nodes"]
         for i in range(1, len(ns) - 1):
             if sb[i] != sb[i - 1] or sc[i] != sc[i - 1]:
                 vertex.add(ns[i])
+                road_vertex.add(ns[i])
 
     edges = []  # (u_nid, v_nid, length, rt, bi, flags, cv, name, shape[(lon,lat)], semáforos internos[nid])
     for w in ways:
@@ -706,6 +758,7 @@ def main():
                             fl |= FL_CONNECTOR
                         if w["atajo"]:
                             fl |= FL_SHORTCUT
+                        fl |= w["xfl"]
                         keep = simplify([p[0] for p in xy], [p[1] for p in xy], 1.0)
                         shape = [coords[piece[k]] for k in keep[1:-1]]
                         sig_in = [n for n in piece[1:-1] if n in signal_pts]
@@ -732,8 +785,11 @@ def main():
     # ---- Semáforos ------------------------------------------------------------------
     # Cada tramo guarda: bit 0 = hay semáforo al llegar a v (sentido u->v), bit 1 = al llegar a u
     # (sentido v->u), bits 2-3 = semáforos a mitad de cuadra (p. ej. cruces peatonales).
+    # Solo cuentan las vías (no los andenes): si no, los nodos de los andenes unirían cruces vecinos en uno
     deg = collections.Counter()
     for e in edges:
+        if e[5] & FL_ANDEN:
+            continue
         deg[e[0]] += 1
         deg[e[1]] += 1
     sig_cells = collections.defaultdict(list)
@@ -751,9 +807,14 @@ def main():
                         return True
         return False
 
-    flagged = set()
+    # Los cruces peatonales parten las calles en nodos nuevos: esos nodos no son intersecciones (no se
+    # agrupan con las esquinas vecinas); su semáforo cuenta como uno a mitad de cuadra.
+    flagged, split_sig = set(), set()
     for v, dg in deg.items():
-        if v in signal_pts or (dg >= 3 and near_signal(*proj(*coords[v]), SIG_R)):
+        if v not in road_vertex:
+            if v in signal_pts:
+                split_sig.add(v)
+        elif v in signal_pts or (dg >= 3 and near_signal(*proj(*coords[v]), SIG_R)):
             flagged.add(v)
     # Intersecciones marcadas muy cercanas (calzadas dobles) = un solo semáforo
     fl_cells = collections.defaultdict(list)
@@ -786,15 +847,16 @@ def main():
                         return True
         return False
 
+    split_sig = {v for v in split_sig if not near_flagged(*proj(*coords[v]), SIG_MID)}
     esg_list = []
-    n_mid = 0
+    n_mid = len(split_sig)
     for e in edges:
         u, v = e[0], e[1]
         same = u in flagged and v in flagged and cl_find(u) == cl_find(v)
         b = 0
-        if v in flagged and not same:
+        if (v in flagged and not same) or v in split_sig:
             b |= 1
-        if u in flagged and not same:
+        if (u in flagged and not same) or u in split_sig:
             b |= 2
         mid = sum(1 for n in e[9] if not near_flagged(*proj(*coords[n]), SIG_MID))
         n_mid += mid
@@ -852,6 +914,10 @@ def main():
     km = collections.Counter()
     for e in edges:
         km[("bi", e[4])] += e[2] / 1000
+        if e[5] & FL_ANDEN:
+            km["anden"] += e[2] / 1000
+        if e[5] & FL_SIDEWALK:
+            km["sidewalk"] += e[2] / 1000
     now = datetime.datetime.now(datetime.timezone.utc)
     meta = {
         "version": now.strftime("%Y%m%d%H%M"),
@@ -866,6 +932,7 @@ def main():
             "nodos": N, "tramos": M,
             "km_segregada": round(km[("bi", BI_SEGREGATED)]), "km_bicicarril": round(km[("bi", BI_PAINTED)]),
             "km_compartida": round(km[("bi", BI_SHARED)]),
+            "km_andenes": round(km["anden"]), "km_calles_con_anden": round(km["sidewalk"]),
             "km_idu_agregados": round(sum(r[3] - r[2] for r in uncovered_runs) / 1000),
             "semaforos": n_sig_clusters + n_mid, "atajos": len(atajos_info),
         },

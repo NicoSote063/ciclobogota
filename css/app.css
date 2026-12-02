@@ -93,12 +93,15 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .ln.dash { border-top-style: dashed; border-top-width: 2px; }
 .ln.thin { border-top-width: 1.5px; border-top-color: #5cc49a; }
 .ln.dot { border-top-style: dotted; border-top-color: #65a30d; }
+.ln.anden { border-top-style: dashed; border-top-color: #92603a; }
+.ln-arrow { width: 22px; text-align: center; font-style: normal; font-weight: 900; font-size: 18px; line-height: 1; color: var(--green-dark); }
 .ln.band { height: 10px; border: 1px solid #7e22ce; border-radius: 3px; background: rgba(168, 85, 247, .5); }
 .net-note { margin: 0 8px 6px; }
 
 /* ---------- Hoja inferior ---------- */
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--bg); border-radius: 20px 20px 0 0; box-shadow: 0 -4px 18px rgba(17, 24, 39, .14); padding: 6px 14px calc(14px + var(--safe-bottom)); max-height: 62vh; overflow-y: auto; max-width: 560px; margin: 0 auto; }
-.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 10px; }
+.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 10px; position: relative; cursor: pointer; }
+.grab::after { content: ''; position: absolute; inset: -12px -60px; }
 .sheet h3 { margin: 2px 4px 10px; font-size: 17px; }
 .place { display: flex; flex-direction: column; gap: 12px; }
 .place .title { font-weight: 700; font-size: 17px; }
@@ -146,7 +149,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .good { margin-top: 4px; font-size: 13px; color: #5b21b6; display: flex; gap: 6px; }
 .good.atajo { color: #9d174d; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); margin: 8px 2px 10px; }
-.legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; background: var(--c); }
+.legend i.dash { height: 0; border-radius: 0; background: none; border-top: 4px dashed var(--c); }
 .sheet-actions { display: flex; gap: 10px; position: sticky; bottom: 0; background: var(--bg); padding-top: 6px; }
 .sheet-actions .btn-secondary { flex: 0 0 auto; padding: 0 14px; }
 
@@ -200,11 +204,75 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .route-card.custom.selected .rc-name { color: #1e3a8a; }
 .custom .rc-badge { background: #dbeafe; color: #1e3a8a; }
 /* Punto de paso: zona grande para el dedo con un círculo blanco y borde azul */
-.via-handle { width: 36px; height: 36px; display: grid; place-items: center; cursor: grab; touch-action: none; }
-.via-handle::after { content: ''; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 4px solid #1d4ed8; box-shadow: 0 1px 5px rgba(17, 24, 39, .45); }
-.via-handle.dragging::after { width: 20px; height: 20px; background: #dbeafe; }
+.via-handle { width: 44px; height: 44px; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.via-handle::after { content: ''; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid #1d4ed8; box-shadow: 0 1px 5px rgba(17, 24, 39, .45); }
+.via-handle.dragging::after { width: 24px; height: 24px; background: #dbeafe; }
 .chip-atajo { color: #3f6212 !important; }
 #map { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* ---------- Armar la ruta en 3 pasos ---------- */
+.steps { display: flex; gap: 4px; margin: 0 0 8px; }
+.steps button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 4px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ink-3); background: var(--bg-2); white-space: nowrap; overflow: hidden; }
+.steps button b { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--line); color: var(--ink-2); flex: none; }
+.steps button.on { color: var(--green-dark); background: #def7ec; }
+.steps button.on b { background: var(--green); color: #fff; }
+.steps button.done { color: var(--ink-2); }
+.steps button.done b { background: #bbf7d0; color: var(--green-dark); }
+.edit-bar .steps { margin-bottom: 8px; }
+.edit-bar .steps button { background: rgba(255, 255, 255, .12); color: #c7d2fe; }
+.edit-bar .steps button b { background: rgba(255, 255, 255, .22); color: #fff; }
+.edit-bar .steps button.on { background: #fff; color: #1e3a8a; }
+.edit-bar .steps button.on b { background: #1d4ed8; color: #fff; }
+.edit-bar .steps button.done b { background: #86efac; color: #14532d; }
+.step-tip { font-size: 13px; color: var(--ink-2); margin: 8px 2px 0; }
+/* Resumen de una línea: es lo único que se ve con la hoja minimizada (para ver el mapa) */
+.sum { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 0 4px 8px; }
+.sum b { font-size: 20px; font-weight: 800; }
+.sum span { flex: 1; min-width: 0; color: var(--ink-2); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sum i { font-style: normal; color: var(--ink-3); font-size: 16px; font-weight: 800; }
+.sheet:not(.min) .sum { display: none; }
+.sheet.min .more, .sheet.min .steps, .sheet.min .sheet-head { display: none; }
+.sheet.min .grab { margin-bottom: 8px; }
+.ready-card { border: 2px solid var(--green); background: #f3faf7; border-radius: 14px; padding: 10px 12px; }
+.ready-card .rc-name { color: var(--green-dark); }
+.ready-card.fast { border-color: var(--blue); background: #f3f7ff; }
+.ready-card.fast .rc-name { color: #1e429f; }
+.ready-card.flow { border-color: #d97706; background: #fffbeb; }
+.ready-card.flow .rc-name { color: #92400e; }
+.ready-card.custom { border-color: #1d4ed8; background: #eff6ff; }
+.ready-card.custom .rc-name { color: #1e3a8a; }
+.rc-row { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.ready-card .rc-meta { white-space: normal; }
+.legend-box { margin-top: 6px; font-size: 13px; }
+.legend-box summary { cursor: pointer; color: var(--green-dark); font-weight: 600; padding: 6px 2px; }
+.legend-box .small { margin: 0 2px 4px; }
+.saved-note { margin: 0 0 8px; padding: 8px 12px; border-radius: 14px; background: #def7ec; color: var(--green-dark); font-weight: 700; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
+.saved-note small { font-weight: 400; color: var(--ink-2); font-size: 13px; }
+.sheet-actions button:disabled { opacity: .55; }
+.warn.issue { color: #92400e; align-items: center; flex-wrap: wrap; }
+.warn.issue .link { padding: 0 2px; font-size: 13px; color: #b45309; text-decoration: underline; }
+.warn.anden { color: #7c4a21; }
+/* Qué es cada línea del mapa */
+.net-info { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 14px; background: #f3faf7; border: 1px solid #bbf7d0; font-size: 13.5px; color: var(--ink-2); }
+.net-info b { color: var(--ink); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.net-info .ow { color: var(--green-dark); font-weight: 600; }
+.net-info .ow.two { color: var(--ink-3); font-weight: 400; }
+.net-info.cv { background: #f5f3ff; border-color: #ddd6fe; }
+.ln.bicicarril { border-top-style: dashed; border-top-width: 2px; }
+.ln.tranquila { border-top-width: 1.5px; border-top-color: #5cc49a; }
+.ln.atajo { border-top-style: dotted; border-top-color: #65a30d; }
+/* Avisos al ajustar: dónde la ruta da una vuelta o va mucho por andén */
+.edit-issue { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: #fef3c7; color: #78350f; font-size: 13.5px; display: flex; flex-direction: column; gap: 6px; }
+.ei-btns { display: flex; gap: 8px; }
+.ei-btns button { padding: 6px 12px; border-radius: 999px; background: #fff; color: #78350f; font-weight: 700; font-size: 13px; }
+.issue-pin { width: 26px; height: 26px; border-radius: 50%; background: #f59e0b; color: #fff; border: 3px solid #fff; box-shadow: var(--shadow); display: grid; place-items: center; font-weight: 900; font-size: 14px; cursor: pointer; }
+/* Cuenta */
+.cloud { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 2px 0 6px; border-radius: 14px; background: var(--bg-2); }
+.cloud .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cloud small { color: var(--ink-2); font-size: 12.5px; }
+.cloud.on { background: #def7ec; }
+.btn-secondary.google { flex: none; background: #fff; border: 1px solid var(--line); min-height: 42px; padding: 0 12px; font-size: 14px; }
+.google svg { width: 18px; height: 18px; stroke: none; }
 
 /* ---------- Búsqueda ---------- */
 .overlay { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; padding-top: var(--safe-top); }
@@ -264,6 +332,16 @@ dialog form { display: flex; margin-top: 12px; }
 .pin.from { background: var(--blue); border-radius: 50%; width: 20px; height: 20px; transform: none; }
 .pin.stop { background: #fff; border: 3px solid var(--ink); border-radius: 50%; width: 26px; height: 26px; transform: none; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--ink); }
 
+/* En el celular la hoja de la ruta es compacta para que se vea el mapa */
+@media (max-width: 699px) {
+  .sheet[data-view="route"] { max-height: 50vh; }
+  .sheet[data-view="route"] .route-card { padding: 8px 10px; }
+  .sheet[data-view="route"] .rc-time { font-size: 20px; }
+  .sheet[data-view="route"] .rc-badge { margin-top: 5px; }
+  .sheet[data-view="route"] .bar { margin-top: 6px; height: 6px; }
+  .sheet[data-view="route"] .sheet-head h3 { font-size: 16px; margin-bottom: 4px; }
+  .sheet[data-view="route"] .btn-primary, .sheet[data-view="route"] .btn-secondary { min-height: 44px; }
+}
 @media (min-width: 700px) {
   .sheet { left: 12px; right: auto; bottom: 12px; border-radius: 20px; width: 440px; max-height: calc(100vh - var(--top-h, 160px) - 24px); }
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right, #fabs, .toast { --sheet-h: 0px; }

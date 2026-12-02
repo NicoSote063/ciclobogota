@@ -2,7 +2,9 @@
 
 export const RT = { CYCLEWAY: 0, SHARED: 1, RESIDENTIAL: 2, SERVICE: 3, TERTIARY: 4, SECONDARY: 5, PRIMARY: 6, TRUNK: 7, WALK: 8, TRACK: 9 };
 export const BI = { NONE: 0, SEGREGATED: 1, PAINTED: 2, SHARED: 3 };
-export const FL = { FWD: 1, BWD: 2, IDU: 4, UNPAVED: 8, CONNECTOR: 16, SHORTCUT: 32 };
+// SIDEWALK: la calle tiene andén a lo largo; ANDEN: el tramo es un andén o cruce peatonal dibujado aparte
+export const FL = { FWD: 1, BWD: 2, IDU: 4, UNPAVED: 8, CONNECTOR: 16, SHORTCUT: 32, SIDEWALK: 64, ANDEN: 128 };
+const SWB = 1 << 29; // marca en prev[]: ese tramo se recorrió por el andén
 
 const LAT0 = 4.65, LON0 = -74.10;
 const KX = Math.cos((LAT0 * Math.PI) / 180) * 111320, KY = 110574;
@@ -23,34 +25,44 @@ export const CAT = {
   tranquila: { label: 'Calle tranquila', color: '#f0b400', safe: false },
   trafico: { label: 'Calle con tráfico', color: '#f2711c', safe: false },
   avenida: { label: 'Avenida sin cicloinfra', color: '#e02424', safe: false },
+  anden: { label: 'Andén (despacio)', color: '#92603a', safe: false },
   pie: { label: 'A pie con la bici', color: '#6b7280', safe: false },
 };
 
 // Perfiles: multiplicador del costo por metro según el tipo de vía, y metros "equivalentes"
 // que cuesta cada semáforo (sig). Un semáforo hace esperar en promedio ~20 s (≈ 90 m pedaleando).
+// anden: ir despacio por el andén, solo como último recurso (contravía, troncales, evitar una vuelta
+// grande). En "segura" cuesta un poco más que una avenida y mucho menos que una troncal.
 export const PROFILES = {
   segura: {
-    seg: 1.0, painted: 1.15, paintedBig: 1.4, shared: 1.35, cv: 0.95, unpaved: 1.3, shortcut: 1.1, sig: 30,
+    seg: 1.0, painted: 1.15, paintedBig: 1.4, shared: 1.35, cv: 0.95, unpaved: 1.3, shortcut: 1.1, anden: 4.6, sig: 30,
     //   cicl  comp  resi  serv  terc  secu  prim  tron  pie   trocha
     rt: [1.05, 1.4, 1.7, 1.8, 2.4, 3.3, 4.5, 8.0, 3.5, 2.2],
   },
   rapida: {
-    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, unpaved: 1.2, shortcut: 1.15, sig: 90,
+    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, unpaved: 1.2, shortcut: 1.15, anden: 2.1, sig: 90,
     rt: [1.0, 1.15, 1.1, 1.2, 1.15, 1.25, 1.5, 2.5, 3.0, 1.4],
   },
   // Pocas paradas: evita semáforos y tramos caminando, sin dejar de lado la seguridad
   fluida: {
-    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, unpaved: 1.35, shortcut: 1.05, sig: 320,
+    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, unpaved: 1.35, shortcut: 1.05, anden: 3.3, sig: 320,
     rt: [1.0, 1.25, 1.35, 1.45, 1.7, 2.2, 3.0, 5.0, 8.0, 1.8],
   },
 };
 export const PROFILE_KEYS = ['segura', 'rapida', 'fluida'];
 const MIN_FACTOR = 0.95;
 export const SIGNAL_WAIT = 20; // segundos promedio por semáforo
+const ANDEN_KMH = 9;
+// Punto de paso de una ruta modificada: se miran los tramos a menos de VIA_R m y se elige el que deja la
+// ruta más barata (así se toma la ciclorruta paralela o la calzada en el sentido correcto, sin vueltas en U).
+// VIA_LAMBDA castiga alejarse de donde se soltó el punto; VIA_NOINFRA favorece la cicloinfraestructura.
+export const VIA_R = 35;
+const VIA_LAMBDA = 3, VIA_NOINFRA = 60;
 
 // Velocidades (km/h) para estimar el tiempo
-function speedKmh(rt, bi, cvOn, unpaved, shortcut) {
+function speedKmh(rt, bi, cvOn, unpaved, shortcut, anden) {
   let v;
+  if (anden) return ANDEN_KMH;
   if (rt === RT.WALK) return 4.5;
   if (shortcut) return 11;
   if (cvOn) v = 15;
@@ -217,6 +229,29 @@ export class Graph {
     this.grid = cells;
   }
 
+  // Punto del tramo e más cercano a (x, y) proyectados. "along" en metros reales del tramo desde u;
+  // "geomAlong" en metros de la geometría
+  _project(e, x, y) {
+    const pts = this.edgeCoords(e);
+    let best = null, acc = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = proj(pts[i][0], pts[i][1]), b = proj(pts[i + 1][0], pts[i + 1][1]);
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L = Math.hypot(dx, dy);
+      let t = L > 0 ? ((x - a[0]) * dx + (y - a[1]) * dy) / (L * L) : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = a[0] + t * dx, py = a[1] + t * dy;
+      const d = Math.hypot(px - x, py - y);
+      if (!best || d < best.dist) best = { e, dist: d, along: acc + t * L, seg: i, px, py };
+      acc += L;
+    }
+    best.point = unproj(best.px, best.py);
+    best.geomAlong = best.along;
+    best.frac = acc > 0 ? Math.min(1, best.along / acc) : 0;
+    best.along = best.frac * (this.elen[e] / 10);
+    return best;
+  }
+
   // Tramo más cercano a un punto; filtro opcional por tramo
   nearestEdge(lon, lat, maxR = 600, filter = null) {
     const [x, y] = proj(lon, lat);
@@ -231,36 +266,36 @@ export class Graph {
           if (!list) continue;
           for (const e of list) {
             if (filter && !filter(e)) continue;
-            const pts = this.edgeCoords(e);
-            let acc = 0;
-            for (let i = 0; i < pts.length - 1; i++) {
-              const a = proj(pts[i][0], pts[i][1]), b = proj(pts[i + 1][0], pts[i + 1][1]);
-              const dx = b[0] - a[0], dy = b[1] - a[1];
-              const L = Math.hypot(dx, dy);
-              let t = L > 0 ? ((x - a[0]) * dx + (y - a[1]) * dy) / (L * L) : 0;
-              t = Math.max(0, Math.min(1, t));
-              const px = a[0] + t * dx, py = a[1] + t * dy;
-              const d = Math.hypot(px - x, py - y);
-              if (!best || d < best.dist) best = { e, dist: d, along: acc + t * L, seg: i, point: unproj(px, py) };
-              acc += L;
-            }
+            const p = this._project(e, x, y);
+            if (!best || p.dist < best.dist) best = p;
           }
         }
       if (best && best.dist < r * C) break;
     }
     if (best && best.dist > maxR) return null;
-    if (best) {
-      // "along" en metros reales del tramo; "geomAlong" en metros de la geometría
-      const total = this.elen[best.e] / 10;
-      const geomLen = polyLen(this.edgeCoords(best.e));
-      best.geomAlong = best.along;
-      best.frac = geomLen > 0 ? Math.min(1, best.along / geomLen) : 0;
-      best.along = best.frac * total;
-    }
     return best;
   }
 
-  // Ajusta un punto a la vía más cercana (evita senderos peatonales si hay una vía cerca)
+  // Todos los tramos a menos de R m de un punto, del más cercano al más lejano
+  edgesNear(lon, lat, R, filter = null) {
+    const [x, y] = proj(lon, lat);
+    const C = this.gridC;
+    const out = [], seen = new Set();
+    for (let cx = Math.floor((x - R) / C); cx <= Math.floor((x + R) / C); cx++)
+      for (let cy = Math.floor((y - R) / C); cy <= Math.floor((y + R) / C); cy++) {
+        const list = this.grid.get(cx * 100003 + cy);
+        if (!list) continue;
+        for (const e of list) {
+          if (seen.has(e) || (filter && !filter(e))) continue;
+          seen.add(e);
+          const p = this._project(e, x, y);
+          if (p.dist <= R) out.push(p);
+        }
+      }
+    return out.sort((a, b) => a.dist - b.dist);
+  }
+
+  // Ajusta un punto a la vía más cercana (evita senderos peatonales y andenes si hay una vía cerca)
   snap(ll) {
     const notWalk = (e) => this.ert[e] !== RT.WALK && !(this.efl[e] & FL.CONNECTOR);
     // Vías cómodas para empezar/terminar: cicloinfraestructura o calles locales
@@ -281,6 +316,7 @@ export class Graph {
     const bi = this.ebi[e], rt = this.ert[e], fl = this.efl[e];
     let f;
     if (fl & FL.SHORTCUT) f = P.shortcut;
+    else if (fl & FL.ANDEN) f = P.anden;
     else if (bi === BI.SEGREGATED) f = P.seg;
     else if (bi === BI.PAINTED) f = rt === RT.PRIMARY || rt === RT.TRUNK ? P.paintedBig : P.painted;
     else if (bi === BI.SHARED) f = rt === RT.PRIMARY || rt === RT.TRUNK ? Math.max(P.shared, P.rt[rt] * 0.7) : P.shared;
@@ -299,6 +335,25 @@ export class Graph {
     return (this.costCache[key] = c);
   }
 
+  // Costo de ir despacio por el andén de cada calle (en ambos sentidos); Infinity si no tiene andén
+  swCosts(profile) {
+    const key = 'sw:' + profile;
+    if (this.costCache[key]) return this.costCache[key];
+    const f = PROFILES[profile].anden;
+    const c = new Float32Array(this.M).fill(Infinity);
+    for (let e = 0; e < this.M; e++) if (this.efl[e] & FL.SIDEWALK) c[e] = (this.elen[e] / 10) * f;
+    return (this.costCache[key] = c);
+  }
+
+  // Costo por metro de recorrer el tramo e en el sentido dir: { c, m } (m = 1: por el andén) o null si no se puede
+  _perM(e, dir, cost, swc, cvActive) {
+    const L = Math.max(this.elen[e] / 10, 0.1);
+    let c = this.allowed(e, dir, cvActive) ? cost[e] / L : Infinity, m = 0;
+    const w = swc[e] / L;
+    if (w < c) { c = w; m = 1; }
+    return c === Infinity ? null : { c, m };
+  }
+
   allowed(e, dir, cvActive) {
     if (cvActive && this.ecv[e]) return true;
     return (this.efl[e] & (dir === 0 ? FL.FWD : FL.BWD)) !== 0;
@@ -311,43 +366,52 @@ export class Graph {
   }
 
   /**
-   * Ruta entre dos puntos [lon,lat].
-   * Devuelve null si no hay ruta.
+   * Ruta entre dos puntos [lon,lat]. Devuelve null si no hay ruta.
+   * opt.s / opt.t: puntos ya ubicados sobre un tramo ({e, along, point}); opt.sDir / opt.tDir obligan el
+   * sentido en que se sale de s o se llega a t (0: u->v, 1: v->u), para pasar por un punto sin dar la vuelta.
+   * Cada tramo se recorre en bici (si el sentido lo permite) o despacio por su andén, lo que cueste menos.
    */
-  route(from, to, profile = 'segura', cvActive = false) {
-    const s = this.snap(from), t = this.snap(to);
+  route(from, to, profile = 'segura', cvActive = false, opt = {}) {
+    const s = opt.s || this.snap(from), t = opt.t || this.snap(to);
     if (!s || !t) return null;
-    const cost = this.costs(profile, cvActive);
+    const sDir = opt.sDir, tDir = opt.tDir;
+    const cost = this.costs(profile, cvActive), swc = this.swCosts(profile);
     const sigPen = PROFILES[profile].sig;
     const esg = this.esg;
     const N = this.N;
     const TARGET = N; // nodo virtual de llegada
     const g = new Float64Array(N + 1).fill(Infinity);
-    const prev = new Int32Array(N + 1).fill(-1); // half-edge (e*2+dir) usado para llegar
+    const prev = new Int32Array(N + 1).fill(-1); // half-edge (e*2+dir, + SWB si fue por el andén) usado para llegar
     const closed = new Uint8Array(N + 1);
     const heap = new MinHeap(1 << 16);
     const [tx, ty] = proj(t.point[0], t.point[1]);
     const h = (n) => Math.hypot(this.nx[n] - tx, this.ny[n] - ty) * MIN_FACTOR;
     const Ls = this.elen[s.e] / 10, Lt = this.elen[t.e] / 10;
-    const cs = cost[s.e] / Math.max(Ls, 0.1), ct = cost[t.e] / Math.max(Lt, 0.1); // costo por metro
     const sgS = esg[s.e];
 
     // Semillas: desde el punto de partida hacia u (sentido v->u) y hacia v (sentido u->v)
     const START_U = -2, START_V = -3;
-    if (this.allowed(s.e, 1, cvActive)) {
+    let mU = 0, mV = 0;
+    const qU = sDir === 0 ? null : this._perM(s.e, 1, cost, swc, cvActive);
+    if (qU) {
       const n = this.eu[s.e];
-      g[n] = s.along * cs + ((sgS >> 1) & 1) * sigPen; prev[n] = START_U; heap.push(g[n] + h(n), n);
+      g[n] = s.along * qU.c + ((sgS >> 1) & 1) * sigPen; prev[n] = START_U; mU = qU.m; heap.push(g[n] + h(n), n);
     }
-    if (this.allowed(s.e, 0, cvActive)) {
-      const n = this.ev[s.e], c = (Ls - s.along) * cs + (sgS & 1) * sigPen;
-      if (c < g[n]) { g[n] = c; prev[n] = START_V; heap.push(c + h(n), n); }
+    const qV = sDir === 1 ? null : this._perM(s.e, 0, cost, swc, cvActive);
+    if (qV) {
+      const n = this.ev[s.e], c = (Ls - s.along) * qV.c + (sgS & 1) * sigPen;
+      if (c < g[n]) { g[n] = c; prev[n] = START_V; mV = qV.m; heap.push(c + h(n), n); }
     }
     // Mismo tramo: ruta directa
-    let direct = null;
+    let direct = null, directM = 0;
     if (s.e === t.e) {
       const dir = t.along >= s.along ? 0 : 1;
-      if (this.allowed(s.e, dir, cvActive)) direct = Math.abs(t.along - s.along) * cs;
+      const q = (sDir === undefined || sDir === dir) && (tDir === undefined || tDir === dir) ? this._perM(s.e, dir, cost, swc, cvActive) : null;
+      if (q) { direct = Math.abs(t.along - s.along) * q.c; directM = q.m; }
     }
+    // Llegada: por u (sentido u->v) o por v (sentido v->u)
+    const q0 = tDir === 1 ? null : this._perM(t.e, 0, cost, swc, cvActive);
+    const q1 = tDir === 0 ? null : this._perM(t.e, 1, cost, swc, cvActive);
     let targetVia = -1, tail = null;
     while (heap.n > 0) {
       const n = heap.pop();
@@ -355,42 +419,45 @@ export class Graph {
       closed[n] = 1;
       if (n === TARGET) break;
       if (direct !== null && g[n] >= direct) break;
-      // ¿Este nodo es un extremo del tramo de llegada?
-      if (n === this.eu[t.e] && this.allowed(t.e, 0, cvActive)) {
-        const c = g[n] + t.along * ct;
-        if (c < g[TARGET]) { g[TARGET] = c; targetVia = n; tail = { e: t.e, dir: 0, a: 0, b: t.along }; heap.push(c, TARGET); }
+      if (q0 && n === this.eu[t.e]) {
+        const c = g[n] + t.along * q0.c;
+        if (c < g[TARGET]) { g[TARGET] = c; targetVia = n; tail = { e: t.e, dir: 0, a: 0, b: t.along, m: q0.m }; heap.push(c, TARGET); }
       }
-      if (n === this.ev[t.e] && this.allowed(t.e, 1, cvActive)) {
-        const c = g[n] + (Lt - t.along) * ct;
-        if (c < g[TARGET]) { g[TARGET] = c; targetVia = n; tail = { e: t.e, dir: 1, a: Lt, b: t.along }; heap.push(c, TARGET); }
+      if (q1 && n === this.ev[t.e]) {
+        const c = g[n] + (Lt - t.along) * q1.c;
+        if (c < g[TARGET]) { g[TARGET] = c; targetVia = n; tail = { e: t.e, dir: 1, a: Lt, b: t.along, m: q1.m }; heap.push(c, TARGET); }
       }
       for (let k = this.adjStart[n]; k < this.adjStart[n + 1]; k++) {
         const he = this.adj[k], e = he >> 1, dir = he & 1;
-        if (!this.allowed(e, dir, cvActive)) continue;
         const m = dir === 0 ? this.ev[e] : this.eu[e];
         if (closed[m]) continue;
-        let c = g[n] + cost[e];
+        // Con sentido obligado no se devuelve por el mismo tramo (evita la vuelta en U en un punto de paso)
+        if ((e === s.e && sDir !== undefined && dir !== sDir) || (e === t.e && tDir !== undefined && dir !== tDir)) continue;
+        let ce = this.allowed(e, dir, cvActive) ? cost[e] : Infinity, sw = 0;
+        if (swc[e] < ce) { ce = swc[e]; sw = SWB; }
+        if (ce === Infinity) continue;
+        let c = g[n] + ce;
         const sg = esg[e];
         if (sg) c += (((sg >> dir) & 1) + ((sg >> 2) & 3)) * sigPen;
-        if (c < g[m]) { g[m] = c; prev[m] = he; heap.push(c + h(m), m); }
+        if (c < g[m]) { g[m] = c; prev[m] = he | sw; heap.push(c + h(m), m); }
       }
     }
 
     // Reconstrucción
-    const pieces = []; // {e, dir, a, b} con a,b en metros desde u
+    const pieces = []; // {e, dir, a, b, m} con a,b en metros desde u; m = 1 si va por el andén
     if (direct !== null && direct <= g[TARGET]) {
-      pieces.push({ e: s.e, dir: t.along >= s.along ? 0 : 1, a: s.along, b: t.along });
+      pieces.push({ e: s.e, dir: t.along >= s.along ? 0 : 1, a: s.along, b: t.along, m: directM });
     } else {
       if (targetVia < 0) return null;
       const rev = [tail];
       let n = targetVia;
       for (let guard = 0; guard < N; guard++) {
-        const he = prev[n];
-        if (he === START_U) { rev.push({ e: s.e, dir: 1, a: s.along, b: 0 }); break; }
-        if (he === START_V) { rev.push({ e: s.e, dir: 0, a: s.along, b: Ls }); break; }
-        if (he < 0) return null;
-        const e = he >> 1, dir = he & 1;
-        rev.push({ e, dir, a: dir === 0 ? 0 : this.elen[e] / 10, b: dir === 0 ? this.elen[e] / 10 : 0 });
+        const pv = prev[n];
+        if (pv === START_U) { rev.push({ e: s.e, dir: 1, a: s.along, b: 0, m: mU }); break; }
+        if (pv === START_V) { rev.push({ e: s.e, dir: 0, a: s.along, b: Ls, m: mV }); break; }
+        if (pv < 0) return null;
+        const he = pv & ~SWB, e = he >> 1, dir = he & 1;
+        rev.push({ e, dir, a: dir === 0 ? 0 : this.elen[e] / 10, b: dir === 0 ? this.elen[e] / 10 : 0, m: pv & SWB ? 1 : 0 });
         n = dir === 0 ? this.eu[e] : this.ev[e];
       }
       pieces.push(...rev.reverse());
@@ -398,22 +465,116 @@ export class Graph {
     return this._describe(pieces, from, to, profile, cvActive);
   }
 
-  // Ruta que pasa por varias paradas en orden: [partida, parada1, ..., destino].
-  // cache (Map opcional) guarda cada tramo: al arrastrar la ruta solo se recalculan los dos tramos que cambian.
-  routeVia(points, profile = 'segura', cvActive = false, cache = null) {
-    const legs = [];
-    const k6 = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
-    for (let i = 0; i < points.length - 1; i++) {
-      const key = cache && `${profile}|${cvActive ? 1 : 0}|${k6(points[i])}|${k6(points[i + 1])}`;
-      let r = cache ? cache.get(key) : undefined;
-      if (r === undefined) {
-        r = this.route(points[i], points[i + 1], profile, cvActive);
-        if (cache) { if (cache.size > 300) cache.clear(); cache.set(key, r); }
+  /**
+   * Costo mínimo desde el punto src a cada nodo de `want` (o desde cada nodo hasta src si reverse).
+   * A* hacia el círculo de radio R alrededor de (cx, cy), donde están los nodos buscados.
+   */
+  _field(src, want, reverse, profile, cvActive, cx, cy, R) {
+    const cost = this.costs(profile, cvActive), swc = this.swCosts(profile);
+    const sigPen = PROFILES[profile].sig, esg = this.esg;
+    const N = this.N;
+    const g = new Float64Array(N).fill(Infinity), closed = new Uint8Array(N);
+    const heap = new MinHeap(1 << 14);
+    const h = (n) => Math.max(0, Math.hypot(this.nx[n] - cx, this.ny[n] - cy) - R) * MIN_FACTOR;
+    const push = (n, c) => { if (c < g[n]) { g[n] = c; heap.push(c + h(n), n); } };
+    const L0 = this.elen[src.e] / 10;
+    // Ida: de src hacia u (sentido v->u) o hacia v (u->v). Vuelta: llegar a src desde u (u->v) o desde v (v->u).
+    const qa = this._perM(src.e, reverse ? 0 : 1, cost, swc, cvActive);
+    if (qa) push(this.eu[src.e], src.along * qa.c);
+    const qb = this._perM(src.e, reverse ? 1 : 0, cost, swc, cvActive);
+    if (qb) push(this.ev[src.e], (L0 - src.along) * qb.c);
+    const out = new Map();
+    let left = want.size, limit = Infinity;
+    while (heap.n > 0 && left > 0) {
+      const n = heap.pop();
+      if (closed[n]) continue;
+      closed[n] = 1;
+      if (g[n] > limit) break;
+      if (want.has(n)) { out.set(n, g[n]); left--; if (limit === Infinity) limit = g[n] + 5000; }
+      for (let k = this.adjStart[n]; k < this.adjStart[n + 1]; k++) {
+        const he = this.adj[k], e = he >> 1, d = he & 1;
+        const m = d === 0 ? this.ev[e] : this.eu[e];
+        if (closed[m]) continue;
+        const td = reverse ? 1 - d : d; // sentido real de viaje por el tramo
+        let ce = this.allowed(e, td, cvActive) ? cost[e] : Infinity;
+        if (swc[e] < ce) ce = swc[e];
+        if (ce === Infinity) continue;
+        let c = g[n] + ce;
+        const sg = esg[e];
+        if (sg) c += (((sg >> td) & 1) + ((sg >> 2) & 3)) * sigPen;
+        if (c < g[m]) { g[m] = c; heap.push(c + h(m), m); }
       }
+    }
+    return out;
+  }
+
+  /**
+   * Ubica un punto de paso (ll) entre prevLL y nextLL: entre los tramos a menos de R m elige el tramo y el
+   * sentido que dejan la ruta más barata, con preferencia por la cicloinfraestructura y por lo más cercano.
+   * Devuelve {e, along, point, dist, dir} (para route()) o null.
+   */
+  resolveVia(prevLL, ll, nextLL, profile = 'segura', cvActive = false, R = VIA_R) {
+    const cands = this.edgesNear(ll[0], ll[1], R, (e) => !(this.efl[e] & FL.CONNECTOR)).slice(0, 16);
+    if (!cands.length) return this.snap(ll);
+    const ps = this.snap(prevLL), ns = this.snap(nextLL);
+    if (!ps || !ns) return null;
+    const cost = this.costs(profile, cvActive), swc = this.swCosts(profile);
+    const nodes = new Set();
+    for (const c of cands) { nodes.add(this.eu[c.e]); nodes.add(this.ev[c.e]); }
+    const [cx, cy] = proj(ll[0], ll[1]);
+    const F = this._field(ps, nodes, false, profile, cvActive, cx, cy, R);
+    const B = this._field(ns, nodes, true, profile, cvActive, cx, cy, R);
+    let best = null;
+    for (const c of cands) {
+      const L = this.elen[c.e] / 10, e = c.e;
+      const infra = this.ebi[e] === BI.SEGREGATED || this.ebi[e] === BI.PAINTED || this.ert[e] === RT.CYCLEWAY
+        || (this.efl[e] & FL.SHORTCUT) || (cvActive && this.ecv[e] > 0);
+      for (const dir of [0, 1]) {
+        const q = this._perM(e, dir, cost, swc, cvActive);
+        if (!q) continue;
+        const nIn = dir === 0 ? this.eu[e] : this.ev[e], nOut = dir === 0 ? this.ev[e] : this.eu[e];
+        const toP = dir === 0 ? c.along : L - c.along, fromP = L - toP; // metros de tramo antes y después del punto
+        let a = F.has(nIn) ? F.get(nIn) + toP * q.c : Infinity;
+        if (ps.e === e && (dir === 0 ? ps.along <= c.along : ps.along >= c.along)) a = Math.min(a, Math.abs(c.along - ps.along) * q.c);
+        let b = B.has(nOut) ? B.get(nOut) + fromP * q.c : Infinity;
+        if (ns.e === e && (dir === 0 ? ns.along >= c.along : ns.along <= c.along)) b = Math.min(b, Math.abs(ns.along - c.along) * q.c);
+        const score = a + b + VIA_LAMBDA * c.dist + (infra ? 0 : VIA_NOINFRA);
+        if (score < Infinity && (!best || score < best.score)) best = { ...c, dir, score };
+      }
+    }
+    return best || this.snap(ll);
+  }
+
+  // Ruta que pasa por varias paradas en orden: [partida, parada1, ..., destino].
+  // isVia[i] = true: el punto i es un punto de paso (se pasa por él sin detenerse ni dar la vuelta) y se
+  // ubica con resolveVia. cache (Map opcional) guarda cada tramo y cada punto ubicado: al arrastrar la ruta
+  // solo se recalcula lo que cambia. r.resolved[i] = dónde quedó cada punto de paso sobre la vía.
+  routeVia(points, profile = 'segura', cvActive = false, cache = null, isVia = null) {
+    const k6 = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
+    const memo = (key, fn) => {
+      if (!cache) return fn();
+      let r = cache.get(key);
+      if (r === undefined) { r = fn(); if (cache.size > 400) cache.clear(); cache.set(key, r); }
+      return r;
+    };
+    const pc = `${profile}|${cvActive ? 1 : 0}`;
+    const res = points.map((p, i) => (isVia && isVia[i] && i > 0 && i < points.length - 1
+      ? memo(`via|${pc}|${k6(points[i - 1])}|${k6(p)}|${k6(points[i + 1])}`, () => this.resolveVia(points[i - 1], p, points[i + 1], profile, cvActive))
+      : null));
+    const tag = (x) => (x ? `${x.e}:${x.along.toFixed(1)}:${x.dir ?? ''}` : '');
+    const legs = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = res[i], b = res[i + 1];
+      const r = memo(`leg|${pc}|${k6(points[i])}|${k6(points[i + 1])}|${tag(a)}|${tag(b)}`,
+        // Si el punto está en un callejón sin salida no hay cómo pasar sin devolverse: se permite la vuelta
+        () => this.route(points[i], points[i + 1], profile, cvActive, { s: a || undefined, sDir: a?.dir, t: b || undefined, tDir: b?.dir })
+          || ((a || b) ? this.route(points[i], points[i + 1], profile, cvActive, { s: a || undefined, t: b || undefined }) : null));
       if (!r) return null;
       legs.push(r);
     }
-    return legs.length === 1 ? { ...legs[0], legs: [{ endIdx: legs[0].coords.length - 1, length: legs[0].length, time: legs[0].time }] } : mergeLegs(legs);
+    const out = legs.length === 1 ? { ...legs[0], legs: [{ endIdx: legs[0].coords.length - 1, length: legs[0].length, time: legs[0].time }] } : mergeLegs(legs);
+    out.resolved = res.map((x) => (x ? x.point : null));
+    return out;
   }
 
   _describe(pieces, from, to, profile, cvActive) {
@@ -431,9 +592,10 @@ export class Graph {
       const scale = L > 0 ? gl / L : 1;
       let part = cutPolyline(geom, Math.min(p.a, p.b) * scale, Math.max(p.a, p.b) * scale);
       if (p.b < p.a) part = part.reverse();
-      const cat = this.category(p.e, cvActive);
-      const cvOn = cvActive && this.ecv[p.e] > 0;
-      const sec = (len / 1000 / speedKmh(this.ert[p.e], this.ebi[p.e], cvOn, this.efl[p.e] & FL.UNPAVED, this.efl[p.e] & FL.SHORTCUT)) * 3600;
+      const cat = p.m ? 'anden' : this.category(p.e, cvActive);
+      const cvOn = !p.m && cvActive && this.ecv[p.e] > 0;
+      const fl = this.efl[p.e];
+      const sec = (len / 1000 / speedKmh(this.ert[p.e], this.ebi[p.e], cvOn, fl & FL.UNPAVED, fl & FL.SHORTCUT, p.m || (fl & FL.ANDEN))) * 3600;
       length += len; time += sec;
       byCat[cat] = (byCat[cat] || 0) + len;
       // Semáforos: al llegar al extremo del tramo y a mitad de cuadra si se recorre casi completo
@@ -457,6 +619,7 @@ export class Graph {
   category(e, cvActive) {
     const bi = this.ebi[e], rt = this.ert[e];
     if (this.efl[e] & FL.SHORTCUT) return 'atajo';
+    if (this.efl[e] & FL.ANDEN) return 'anden';
     if (cvActive && this.ecv[e] && rt !== RT.WALK) return 'ciclovia';
     if (bi === BI.SEGREGATED || (rt === RT.CYCLEWAY && bi === BI.NONE)) return 'ciclorruta';
     if (bi === BI.PAINTED) return 'bicicarril';
@@ -479,7 +642,11 @@ export class Graph {
       else if (bi === BI.PAINTED) cat = 'bicicarril';
       else if (bi === BI.SHARED) cat = 'tranquila';
       if (!cat) continue;
-      feats.push({ type: 'Feature', properties: { cat }, geometry: { type: 'LineString', coordinates: this.edgeCoords(e) } });
+      // ow = 1: un solo sentido (las coordenadas quedan en el sentido permitido, para dibujar flechas)
+      const one = cat !== 'atajo' && ((fl & FL.FWD) === 0) !== ((fl & FL.BWD) === 0);
+      let coords = this.edgeCoords(e);
+      if (one && !(fl & FL.FWD)) coords = coords.reverse();
+      feats.push({ type: 'Feature', properties: { cat, ow: one ? 1 : 0, n: this.ename[e] }, geometry: { type: 'LineString', coordinates: coords } });
     }
     return { type: 'FeatureCollection', features: feats };
   }
