@@ -1941,6 +1941,8 @@ async function boot() {
     if (S.shortcuts.length) applyShortcuts();
     else setGeo('bikenet', graph.bikeNetworkGeoJSON());
     setGeo('ciclovia', cv);
+    // El logo de Sotelo Industries se ve al menos 1,5 s, aunque el mapa ya esté guardado en el celular
+    await new Promise((r) => setTimeout(r, Math.max(0, 1500 - performance.now())));
     $('loading').classList.add('hidden');
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     renderCvChip();

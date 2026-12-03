@@ -307,8 +307,11 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #voiceBtn { background: var(--bg-2); width: 48px; height: 48px; }
 
 /* ---------- Cargando / avisos ---------- */
-.loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(255, 255, 255, .92); }
-.loading-card { text-align: center; padding: 24px; max-width: 320px; }
+.loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; overflow: auto; padding: var(--safe-top) 0 calc(28px + var(--safe-bottom)); background: rgba(255, 255, 255, .92); }
+.loading-card { text-align: center; padding: 24px; max-width: 320px; margin: auto 0; }
+/* Logo de Sotelo Industries al pie de la pantalla de carga */
+.loading-marca { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-2); }
+.loading-marca img { display: block; width: 150px; height: auto; }
 .loading-card h1 { margin: 8px 0 4px; font-size: 24px; color: var(--green-dark); }
 .loading-card p { color: var(--ink-2); margin: 0 0 14px; }
 .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
@@ -324,7 +327,7 @@ dialog .small, .small { font-size: 13px; color: var(--ink-2); }
 dialog ul { padding-left: 18px; font-size: 14px; }
 dialog form { display: flex; margin-top: 12px; }
 
-/* Firma de Sotelo Industries (pantalla de carga y "Acerca de") */
+/* Firma de Sotelo Industries en "Acerca de" */
 p.firma { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 16px 0 0; font-size: 12px; color: var(--ink-2); }
 p.firma img { flex: none; }
 p.firma b { color: #0e1f4d; font-weight: 700; }
