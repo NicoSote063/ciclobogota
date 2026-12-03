@@ -330,7 +330,7 @@ dialog form { display: flex; margin-top: 12px; }
 /* Firma de Sotelo Industries en "Acerca de" */
 p.firma { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 16px 0 0; font-size: 12px; color: var(--ink-2); }
 p.firma img { flex: none; }
-p.firma b { color: #0e1f4d; font-weight: 700; }
+p.firma b { color: var(--ink); font-weight: 700; }
 dialog p.firma { justify-content: flex-start; margin-top: 14px; }
 
 /* Marcador de usuario */
