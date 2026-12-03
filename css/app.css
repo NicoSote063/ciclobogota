@@ -324,6 +324,12 @@ dialog .small, .small { font-size: 13px; color: var(--ink-2); }
 dialog ul { padding-left: 18px; font-size: 14px; }
 dialog form { display: flex; margin-top: 12px; }
 
+/* Firma de Sotelo Industries (pantalla de carga y "Acerca de") */
+p.firma { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 16px 0 0; font-size: 12px; color: var(--ink-2); }
+p.firma img { flex: none; }
+p.firma b { color: #0e1f4d; font-weight: 700; }
+dialog p.firma { justify-content: flex-start; margin-top: 14px; }
+
 /* Marcador de usuario */
 .me { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37, 99, 235, .2), var(--shadow); position: relative; }
 .me.nav { width: 30px; height: 30px; background: var(--blue); }

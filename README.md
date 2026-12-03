@@ -114,3 +114,14 @@ data/                     Grafo generado (se publica con la app)
 Código bajo licencia MIT. Los archivos de `data/` derivan de OpenStreetMap (© colaboradores de OpenStreetMap, ODbL) y de datos abiertos de Bogotá (IDU, IDRD, CC BY 4.0).
 
 > Las rutas son sugerencias. Respeta las señales de tránsito, usa casco y ten en cuenta obras y cierres que aún no estén en los datos.
+
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marca/sotelo-logo-oscuro.png">
+    <img src="docs/marca/sotelo-logo-claro.png" alt="Sotelo Industries" width="240">
+  </picture>
+  <br>
+  <sub>Una herramienta de Sotelo Industries</sub>
+</p>
