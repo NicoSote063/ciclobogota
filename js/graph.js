@@ -4,6 +4,7 @@ export const RT = { CYCLEWAY: 0, SHARED: 1, RESIDENTIAL: 2, SERVICE: 3, TERTIARY
 export const BI = { NONE: 0, SEGREGATED: 1, PAINTED: 2, SHARED: 3 };
 // SIDEWALK: la calle tiene andén a lo largo; ANDEN: el tramo es un andén o cruce peatonal dibujado aparte
 export const FL = { FWD: 1, BWD: 2, IDU: 4, UNPAVED: 8, CONNECTOR: 16, SHORTCUT: 32, SIDEWALK: 64, ANDEN: 128 };
+export const EVENT_ID = 100; // los corredores de un evento se numeran desde aquí (los de la Ciclovía, desde 1)
 const SWB = 1 << 29; // marca en prev[]: ese tramo se recorrió por el andén
 
 const LAT0 = 4.65, LON0 = -74.10;
@@ -31,26 +32,29 @@ export const CAT = {
 
 // Perfiles: multiplicador del costo por metro según el tipo de vía, y metros "equivalentes"
 // que cuesta cada semáforo (sig). Un semáforo hace esperar en promedio ~20 s (≈ 90 m pedaleando).
+// ev: vía cerrada por un evento; en segura y fluida se prefiere a la ciclorruta de al lado (es por donde va la gente).
 // anden: ir despacio por el andén, solo como último recurso (contravía, troncales, evitar una vuelta
 // grande). En "segura" cuesta un poco más que una avenida y mucho menos que una troncal.
 export const PROFILES = {
   segura: {
-    seg: 1.0, painted: 1.15, paintedBig: 1.4, shared: 1.35, cv: 0.95, unpaved: 1.3, shortcut: 1.1, anden: 4.6, sig: 30,
+    seg: 1.0, painted: 1.15, paintedBig: 1.4, shared: 1.35, cv: 0.95, ev: 0.65, unpaved: 1.3, shortcut: 1.1, anden: 4.6, sig: 30,
     //   cicl  comp  resi  serv  terc  secu  prim  tron  pie   trocha
     rt: [1.05, 1.4, 1.7, 1.8, 2.4, 3.3, 4.5, 8.0, 3.5, 2.2],
   },
   rapida: {
-    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, unpaved: 1.2, shortcut: 1.15, anden: 2.1, sig: 90,
+    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, ev: 0.95, unpaved: 1.2, shortcut: 1.15, anden: 2.1, sig: 90,
     rt: [1.0, 1.15, 1.1, 1.2, 1.15, 1.25, 1.5, 2.5, 3.0, 1.4],
   },
   // Pocas paradas: evita semáforos y tramos caminando, sin dejar de lado la seguridad
   fluida: {
-    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, unpaved: 1.35, shortcut: 1.05, anden: 3.3, sig: 320,
+    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, ev: 0.7, unpaved: 1.35, shortcut: 1.05, anden: 3.3, sig: 320,
     rt: [1.0, 1.25, 1.35, 1.45, 1.7, 2.2, 3.0, 5.0, 8.0, 1.8],
   },
 };
 export const PROFILE_KEYS = ['segura', 'rapida', 'fluida'];
 const MIN_FACTOR = 0.95;
+// Costo mínimo por metro (para la estimación de A*): las vías de un evento pueden costar menos que una ciclorruta
+const minFactor = (profile, cvActive) => (cvActive & 2 ? Math.min(MIN_FACTOR, PROFILES[profile].ev) : MIN_FACTOR);
 export const SIGNAL_WAIT = 20; // segundos promedio por semáforo
 const ANDEN_KMH = 9;
 // Punto de paso de una ruta modificada: se miran los tramos a menos de VIA_R m y se elige el que deja la
@@ -312,6 +316,74 @@ export class Graph {
     return a;
   }
 
+  // Corredor sin carros al que pertenece el tramo. cvActive: 1 (o true) = Ciclovía de domingo, 2 = evento, 3 = ambos.
+  // Devuelve 0 si ninguno, el número del corredor de Ciclovía, o EVENT_ID + k para el tramo k del evento.
+  cvOf(e, cvActive) {
+    if ((cvActive & 2) && this.eev && this.eev[e]) return this.eev[e];
+    return (cvActive & 1) ? this.ecv[e] : 0;
+  }
+
+  /**
+   * Marca los tramos del mapa que quedan cerrados a los carros por un evento (Ciclovía Nocturna, ciclopaseo…).
+   * tramos = [[línea, línea, …], …] con líneas [[lon,lat],…]; null = sin evento.
+   */
+  setEvent(tramos) {
+    this.eev = null;
+    this.costCache = {};
+    if (!tramos || !tramos.length) return 0;
+    const ev = new Uint8Array(this.M), votes = new Map(), STEP = 8, R = 15;
+    const ok = (e) => this.ert[e] !== RT.WALK && !(this.efl[e] & (FL.SHORTCUT | FL.ANDEN | FL.CONNECTOR));
+    const parallel = (p, ax, ay) => {
+      const pts = this.edgeCoords(p.e), a = proj(pts[p.seg][0], pts[p.seg][1]), b = proj(pts[p.seg + 1][0], pts[p.seg + 1][1]);
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      return Math.abs(dx * ax + dy * ay) / L > 0.85;
+    };
+    tramos.forEach((lines, k) => {
+      const id = EVENT_ID + k;
+      const segs = lines.flatMap((l) => l.slice(1).map((q, i) => [...proj(l[i][0], l[i][1]), ...proj(q[0], q[1])]));
+      const toLine = (ll) => {
+        const [x, y] = proj(ll[0], ll[1]);
+        let d = Infinity;
+        for (const [ax, ay, bx, by] of segs) {
+          const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+          const t = L2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)) : 0;
+          d = Math.min(d, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+        }
+        return d;
+      };
+      // El tramo entero va pegado al corredor (no es una calle que solo lo cruza)
+      const inside = new Map();
+      const hugs = (e, r) => {
+        if (!inside.has(e)) inside.set(e, Math.max(...this.edgeCoords(e).map(toLine)));
+        return inside.get(e) <= r;
+      };
+      for (const line of lines) {
+        for (let i = 0; i < line.length - 1; i++) {
+          const a = proj(line[i][0], line[i][1]), b = proj(line[i + 1][0], line[i + 1][1]);
+          const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 0.5) continue;
+          const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+          const n = Math.max(1, Math.round(L / STEP));
+          for (let j = 0; j < n; j++) {
+            const s = ((j + 0.5) / n) * L, ll = unproj(a[0] + ux * s, a[1] + uy * s);
+            let voted = false;
+            for (const p of this.edgesNear(ll[0], ll[1], R, ok)) {
+              // Los corredores de la Ciclovía de domingo ya están ubicados con cuidado: si el evento pasa por ahí, valen
+              if (this.ecv[p.e] ? hugs(p.e, 25) : !ev[p.e] && this.elen[p.e] < 250 && hugs(p.e, 7)) ev[p.e] = id; // y los pedacitos en los cruces
+              if (!voted && parallel(p, ux, uy)) { votes.set(p.e, (votes.get(p.e) || 0) + L / n); voted = true; }
+            }
+          }
+        }
+      }
+      for (const [e, m] of votes) if (!ev[e] && m >= 0.4 * this.elen[e] / 10) ev[e] = id;
+      votes.clear();
+    });
+    this.eev = ev;
+    let count = 0;
+    for (let e = 0; e < this.M; e++) if (ev[e]) count++;
+    return count;
+  }
+
   edgeFactor(e, P, cvActive) {
     const bi = this.ebi[e], rt = this.ert[e], fl = this.efl[e];
     let f;
@@ -321,13 +393,13 @@ export class Graph {
     else if (bi === BI.PAINTED) f = rt === RT.PRIMARY || rt === RT.TRUNK ? P.paintedBig : P.painted;
     else if (bi === BI.SHARED) f = rt === RT.PRIMARY || rt === RT.TRUNK ? Math.max(P.shared, P.rt[rt] * 0.7) : P.shared;
     else f = P.rt[rt];
-    if (cvActive && this.ecv[e] && rt !== RT.WALK) f = Math.min(f, P.cv);
+    if (cvActive && this.cvOf(e, cvActive) && rt !== RT.WALK) f = Math.min(f, this.cvOf(e, cvActive) >= EVENT_ID ? P.ev : P.cv);
     if (fl & FL.UNPAVED) f *= P.unpaved;
     return f;
   }
 
   costs(profile, cvActive) {
-    const key = profile + (cvActive ? '+cv' : '');
+    const key = profile + (cvActive ? '+cv' + (cvActive | 0) : '');
     if (this.costCache[key]) return this.costCache[key];
     const P = PROFILES[profile];
     const c = new Float32Array(this.M);
@@ -355,7 +427,7 @@ export class Graph {
   }
 
   allowed(e, dir, cvActive) {
-    if (cvActive && this.ecv[e]) return true;
+    if (cvActive && this.cvOf(e, cvActive)) return true;
     return (this.efl[e] & (dir === 0 ? FL.FWD : FL.BWD)) !== 0;
   }
 
@@ -385,7 +457,7 @@ export class Graph {
     const closed = new Uint8Array(N + 1);
     const heap = new MinHeap(1 << 16);
     const [tx, ty] = proj(t.point[0], t.point[1]);
-    const h = (n) => Math.hypot(this.nx[n] - tx, this.ny[n] - ty) * MIN_FACTOR;
+    const h = (n) => Math.hypot(this.nx[n] - tx, this.ny[n] - ty) * minFactor(profile, cvActive);
     const Ls = this.elen[s.e] / 10, Lt = this.elen[t.e] / 10;
     const sgS = esg[s.e];
 
@@ -475,7 +547,7 @@ export class Graph {
     const N = this.N;
     const g = new Float64Array(N).fill(Infinity), closed = new Uint8Array(N);
     const heap = new MinHeap(1 << 14);
-    const h = (n) => Math.max(0, Math.hypot(this.nx[n] - cx, this.ny[n] - cy) - R) * MIN_FACTOR;
+    const h = (n) => Math.max(0, Math.hypot(this.nx[n] - cx, this.ny[n] - cy) - R) * minFactor(profile, cvActive);
     const push = (n, c) => { if (c < g[n]) { g[n] = c; heap.push(c + h(n), n); } };
     const L0 = this.elen[src.e] / 10;
     // Ida: de src hacia u (sentido v->u) o hacia v (u->v). Vuelta: llegar a src desde u (u->v) o desde v (v->u).
@@ -528,7 +600,7 @@ export class Graph {
     for (const c of cands) {
       const L = this.elen[c.e] / 10, e = c.e;
       const infra = this.ebi[e] === BI.SEGREGATED || this.ebi[e] === BI.PAINTED || this.ert[e] === RT.CYCLEWAY
-        || (this.efl[e] & FL.SHORTCUT) || (cvActive && this.ecv[e] > 0);
+        || (this.efl[e] & FL.SHORTCUT) || (cvActive && this.cvOf(e, cvActive) > 0);
       for (const dir of [0, 1]) {
         const q = this._perM(e, dir, cost, swc, cvActive);
         if (!q) continue;
@@ -557,7 +629,7 @@ export class Graph {
       if (r === undefined) { r = fn(); if (cache.size > 400) cache.clear(); cache.set(key, r); }
       return r;
     };
-    const pc = `${profile}|${cvActive ? 1 : 0}`;
+    const pc = `${profile}|${cvActive | 0}`;
     const res = points.map((p, i) => (isVia && isVia[i] && i > 0 && i < points.length - 1
       ? memo(`via|${pc}|${k6(points[i - 1])}|${k6(p)}|${k6(points[i + 1])}`, () => this.resolveVia(points[i - 1], p, points[i + 1], profile, cvActive))
       : null));
@@ -593,7 +665,7 @@ export class Graph {
       let part = cutPolyline(geom, Math.min(p.a, p.b) * scale, Math.max(p.a, p.b) * scale);
       if (p.b < p.a) part = part.reverse();
       const cat = p.m ? 'anden' : this.category(p.e, cvActive);
-      const cvOn = !p.m && cvActive && this.ecv[p.e] > 0;
+      const cvId = !p.m && cvActive ? this.cvOf(p.e, cvActive) : 0, cvOn = cvId > 0;
       const fl = this.efl[p.e];
       const sec = (len / 1000 / speedKmh(this.ert[p.e], this.ebi[p.e], cvOn, fl & FL.UNPAVED, fl & FL.SHORTCUT, p.m || (fl & FL.ANDEN))) * 3600;
       length += len; time += sec;
@@ -609,7 +681,7 @@ export class Graph {
       if (coords.length) part = part.slice(1);
       const startIdx = Math.max(0, coords.length - 1);
       coords.push(...part);
-      segs.push({ e: p.e, cat, len, name: this.ename[p.e], cv: cvOn ? this.ecv[p.e] : 0, i0: startIdx, i1: coords.length - 1 });
+      segs.push({ e: p.e, cat, len, name: this.ename[p.e], cv: cvId, i0: startIdx, i1: coords.length - 1 });
     }
     if (coords.length < 2) return null;
     time += signals * SIGNAL_WAIT;
@@ -620,7 +692,7 @@ export class Graph {
     const bi = this.ebi[e], rt = this.ert[e];
     if (this.efl[e] & FL.SHORTCUT) return 'atajo';
     if (this.efl[e] & FL.ANDEN) return 'anden';
-    if (cvActive && this.ecv[e] && rt !== RT.WALK) return 'ciclovia';
+    if (cvActive && this.cvOf(e, cvActive) && rt !== RT.WALK) return 'ciclovia';
     if (bi === BI.SEGREGATED || (rt === RT.CYCLEWAY && bi === BI.NONE)) return 'ciclorruta';
     if (bi === BI.PAINTED) return 'bicicarril';
     if (rt === RT.WALK) return 'pie';

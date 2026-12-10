@@ -16,6 +16,7 @@ Aplicación web para el celular que calcula **rutas en bicicleta por Bogotá**. 
 - **Búsqueda de direcciones al estilo bogotano:** `Calle 72 # 10-34`, `Cra 7 con Calle 45`, `Av. Boyacá # 63-21`. También busca lugares por nombre.
 - **Navegación en vivo:** sigue tu GPS, da instrucciones de giro por voz y recalcula la ruta si te sales de ella.
 - **Ciclovía automática:** se activa los domingos y festivos de Colombia de 7 a. m. a 2 p. m. También puedes planear una ruta como si estuviera activa.
+- **Eventos de la ciudad:** el día de un evento ciclístico (por ejemplo la **Ciclovía Nocturna** de Navidad) sus vías cerradas aparecen solas en rojo y blanco, con los alumbrados, actividades, puntos de hidratación y demás. Tocas cualquiera para ver de qué se trata e ir. Las rutas usan esas vías mientras dura el evento, y todo desaparece al terminar.
 - **Funciona sin conexión** después de la primera carga, porque las rutas se calculan en el propio celular.
 
 ## Instalar en el celular
@@ -57,6 +58,16 @@ Para forzar una actualización, por ejemplo después de obras importantes: pesta
 3. Quien mantiene el repositorio lo revisa y le pone la etiqueta **`aprobado`**. El flujo de Actions lo agrega a `pipeline/atajos.geojson` ([`add_atajo.py`](pipeline/add_atajo.py)), reconstruye el mapa, lo publica y cierra el issue.
 
 También se puede editar `pipeline/atajos.geojson` a mano (cada atajo es una `LineString` con `nombre` y `nota`).
+
+## Agregar un evento ciclístico
+
+1. Crea una ficha en `pipeline/eventos/` copiando la de [la Ciclovía Nocturna de 2026](pipeline/eventos/2026-12-10-ciclovia-nocturna.json):
+   - **Fechas** con hora de Bogotá (`-05:00`): `mostrarDesde` (desde cuándo se ve), `inicio` y `fin` (cuándo se usan las vías en las rutas).
+   - **Tramos**: las vías cerradas a los carros. Se recortan de los corredores de la Ciclovía (`partes`) o se dan con coordenadas (`coords`). Los que no estén en la lista oficial llevan `"confirmado": false`: se ven punteados y las rutas no los usan.
+   - **Puntos** de interés, con `tipo`: `alumbrado`, `actividad`, `hidratacion`, `salud`, `mascotas` o `musica`.
+   - **Fuentes** oficiales de la información.
+2. Ejecuta `python pipeline/eventos.py`: crea `data/eventos.json` y muestra los kilómetros de cada tramo, para compararlos con los anunciados.
+3. Publica. No hace falta quitar el evento después: la app lo oculta al terminar.
 
 ## Cuenta con Google (Firebase)
 

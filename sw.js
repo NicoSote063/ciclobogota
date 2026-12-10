@@ -1,5 +1,5 @@
 // CicloBogotá – service worker: funciona sin conexión y se actualiza sola.
-const SHELL = 'cb-shell-v9';
+const SHELL = 'cb-shell-v10';
 const DATA = 'cb-data';
 const TILES = 'cb-tiles';
 const MAX_TILES = 4000;

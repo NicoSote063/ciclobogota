@@ -46,7 +46,7 @@ export function buildManeuvers(route, names, cvInfo, stops = []) {
     let label;
     if (s.cv) {
       const c = cvInfo && cvInfo[s.cv - 1];
-      label = 'la Ciclovía' + (c && c.nombre ? ` (${c.nombre})` : '');
+      label = (c?.label || 'la Ciclovía') + (c && c.nombre ? ` (${c.nombre})` : '');
     } else if (name && s.cat === 'anden') {
       label = 'el andén de ' + name;
     } else if (name) {

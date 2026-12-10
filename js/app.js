@@ -1,5 +1,5 @@
 // CicloBogotá – aplicación principal
-import { loadGraph, CAT, distM, PROFILE_KEYS, polyLen, FL, proj } from './graph.js';
+import { loadGraph, CAT, distM, PROFILE_KEYS, polyLen, FL, proj, EVENT_ID } from './graph.js';
 import { StreetIndex, searchPlaces, parseAddress, parseStreetName } from './geocode.js';
 import { cicloviaStatus, nextCicloviaDate, isCicloviaDay, addDays, DIAS, MESES, CICLOVIA_START, CICLOVIA_END } from './holidays.js';
 import { Navigator, speak, fmtDist, fmtTime, cumulative } from './nav.js';
@@ -39,7 +39,7 @@ const S = {
   graph: null, baseGraph: null, names: null, baseNamesLen: 0, meta: null, index: null, cvGeo: null,
   from: null, stops: [], to: null, me: null,
   routes: null, selected: 'segura',
-  cvMode: 'auto', cvWasActive: null, plan: null,
+  cvMode: 'auto', cvWasActive: null, plan: null, event: null,
   nav: null, follow: true, voice: store.get('cb.voice', true),
   pick: null, searchTarget: 'to', geoWatch: null, firstFix: true, wake: null,
   favs: loadFavs(), trips: store.get('cb.trips', []), shortcuts: store.get('cb.atajos', []),
@@ -80,13 +80,15 @@ map.on('error', () => {
   if (!styleLoaded && !usedFallback) { usedFallback = true; map.setStyle(FALLBACK_STYLE); }
 });
 const empty = { type: 'FeatureCollection', features: [] };
-const geo = { bikenet: empty, ciclovia: empty, route: empty, routeAlt: empty, signals: empty, draft: empty, vias: empty };
+const geo = { bikenet: empty, ciclovia: empty, route: empty, routeAlt: empty, signals: empty, draft: empty, vias: empty, event: empty };
 const lineW = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 16, b];
 // Colores de la red existente: verde, el color de la app. La ruta usa otros (azules, CAT en graph.js).
 const NET = {
   color: '#0e9f6e', shared: '#5cc49a', atajo: '#65a30d', cv: '#a855f7',
   opacity: ['interpolate', ['linear'], ['zoom'], 10, 0.6, 15, 0.9], dim: 0.45,
 };
+const EV = { color: '#d90429', dark: '#9b0019' }; // rojo de los eventos (Navidad)
+const EV_LAYERS = ['event-casing', 'event', 'event-edge', 'event-maybe'];
 const NET_LAYERS = ['net-compartida', 'net-bicicarril', 'net-ciclorruta', 'net-atajo'];
 // Flecha para las ciclorrutas y bicicarriles de un solo sentido (dibujada aquí: no depende de las fuentes del mapa)
 function arrowImage() {
@@ -98,6 +100,16 @@ function arrowImage() {
   chevron('#057a55', 4);
   return x.getImageData(0, 0, n, n);
 }
+// Bastón de dulce: franjas rojas y blancas para los eventos de Navidad
+function candyImage() {
+  const n = 32, c = document.createElement('canvas');
+  c.width = c.height = n;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, n, n);
+  x.fillStyle = EV.color;
+  for (const o of [-n, 0, n]) { x.beginPath(); x.moveTo(o, 0); x.lineTo(o + 19, 0); x.lineTo(o + 19 + n, n); x.lineTo(o + n, n); x.closePath(); x.fill(); }
+  return x.getImageData(0, 0, n, n);
+}
 // Con una ruta en pantalla la red se atenúa para que la ruta resalte.
 // La Ciclovía activa se ve como una franja morada fuerte; si no está activa (y se pidió verla), tenue y punteada.
 function updateNetEmphasis() {
@@ -106,6 +118,7 @@ function updateNetEmphasis() {
   for (const id of NET_LAYERS) map.setPaintProperty(id, 'line-opacity', dim ? NET.dim : NET.opacity);
   map.setPaintProperty('net-oneway', 'icon-opacity', dim ? 0.55 : 1);
   map.setPaintProperty('ciclovia', 'line-opacity', dim ? 0.4 : 0.5);
+  map.setPaintProperty('event', 'line-opacity', dim ? 0.75 : 1);
 }
 
 map.on('style.load', () => {
@@ -147,6 +160,17 @@ map.on('style.load', () => {
       'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.3], 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, firstSymbol);
   // Zona invisible para tocar una línea de la red y saber qué es
   map.addLayer({ id: 'net-hit', type: 'line', source: 'bikenet', minzoom: 12, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 14 } }, firstSymbol);
+  // Evento de hoy (p. ej. la Ciclovía Nocturna de Navidad): vías cerradas en rojo y blanco; las no confirmadas, punteadas
+  if (!map.hasImage('cb-candy')) map.addImage('cb-candy', candyImage());
+  const evW = ['interpolate', ['linear'], ['zoom'], 10, 3.5, 13, 7, 15, 12, 17, 22], isSure = ['==', ['get', 'ok'], 1];
+  map.addLayer({ id: 'event-maybe', type: 'line', source: 'event', filter: ['==', ['get', 'ok'], 0], layout: { 'line-join': 'round' },
+    paint: { 'line-color': EV.color, 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 6], 'line-dasharray': [1.5, 1.5] } }, firstSymbol);
+  map.addLayer({ id: 'event-casing', type: 'line', source: 'event', filter: isSure, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 6.5, 13, 11, 15, 17, 17, 28] } }, firstSymbol);
+  map.addLayer({ id: 'event', type: 'line', source: 'event', filter: isSure, layout: { 'line-join': 'round' },
+    paint: { 'line-pattern': 'cb-candy', 'line-width': evW } }, firstSymbol);
+  map.addLayer({ id: 'event-edge', type: 'line', source: 'event', filter: isSure, layout: { 'line-join': 'round' },
+    paint: { 'line-color': EV.color, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 15, 1.6], 'line-gap-width': evW } }, firstSymbol);
   map.addLayer({ id: 'route-alt-casing', type: 'line', source: 'routeAlt', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#ffffff', 'line-width': lineW(5, 11) } });
   map.addLayer({ id: 'route-alt', type: 'line', source: 'routeAlt', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -309,8 +333,93 @@ function departRef() {
   if (!arriveMode()) return planWhen();
   return S.routes?.[S.selected]?.depart || new Date(planWhen().getTime() - 30 * 60000);
 }
-const cvAt = (d) => (S.cvMode === 'on' ? true : S.cvMode === 'off' ? false : cicloviaStatus(d).active);
+// Vías sin carros a esa hora: 0 = ninguna, 1 = Ciclovía, 2 = evento (Ciclovía Nocturna…), 3 = ambas
+const cvAt = (d) => (S.cvMode === 'off' ? 0 : (S.cvMode === 'on' || cicloviaStatus(d).active ? 1 : 0) | (eventAt(d) ? 2 : 0));
 const cvActive = () => cvAt(departRef());
+
+// ------------------------------------------------------------------ Eventos de hoy (data/eventos.json)
+// Ciclovía Nocturna, ciclopaseos y otros: se muestran solos mientras están vigentes y desaparecen al terminar.
+const eventAt = (d) => !!S.event && d >= S.event.t0 && d < S.event.t1;
+const eventShown = () => !!S.event && Date.now() >= S.event.tv && Date.now() < S.event.t1;
+const eventMode = () => eventShown() && $('lyrEv').checked;
+const EV_ICON = { alumbrado: '🎄', actividad: '🎁', hidratacion: '💧', salud: '🩺', mascotas: '🐾', musica: '🥁' };
+const EV_KIND = { alumbrado: 'Alumbrado navideño', actividad: 'Actividades', hidratacion: 'Hidratación', salud: 'Salud', mascotas: 'Mascotas', musica: 'Música y baile' };
+const EV_MAIN = ['alumbrado', 'actividad'];
+let eventMarkers = [];
+// Corredores con nombre para las instrucciones: los de la Ciclovía (1…) y los del evento (EVENT_ID…)
+function cvInfo() {
+  const a = [...S.meta.ciclovia];
+  (S.event?.sure || []).forEach((t, i) => { a[EVENT_ID + i - 1] = { nombre: t.nombre, label: 'la ' + S.event.corto }; });
+  return a;
+}
+async function loadEvents() {
+  try {
+    const list = (await fetch('data/eventos.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : { eventos: [] }))).eventos || [];
+    const next = list.map((e) => ({ ...e, t0: +new Date(e.inicio), t1: +new Date(e.fin), tv: +new Date(e.mostrarDesde || e.inicio) }))
+      .filter((e) => Date.now() >= e.tv && Date.now() < e.t1).sort((a, b) => a.t0 - b.t0)[0];
+    if (!next) return;
+    next.sure = next.tramos.filter((t) => t.confirmado !== false);
+    S.event = next;
+    S.graph.setEvent(next.sure.map((t) => t.coords));
+    S.legCache = new Map();
+    setGeo('event', { type: 'FeatureCollection', features: next.tramos.map((t) => ({ type: 'Feature',
+      properties: { n: t.nombre, d: t.detalle, ok: t.confirmado === false ? 0 : 1 }, geometry: { type: 'MultiLineString', coordinates: t.coords } })) });
+    eventMarkers = next.puntos.map((p, i) => {
+      const d = el('ev-pin ' + p.tipo + (EV_MAIN.includes(p.tipo) ? ' main' : ''), EV_ICON[p.tipo] || '📍');
+      d.setAttribute('role', 'button');
+      d.setAttribute('aria-label', `${EV_KIND[p.tipo] || 'Evento'}: ${p.nombre}, ${p.lugar}`);
+      d.addEventListener('click', (ev) => { if (S.edit || S.draw || S.nav || S.pick) return; ev.stopPropagation(); showEventPoint(i); });
+      return new maplibregl.Marker({ element: d }).setLngLat([p.lon, p.lat]);
+    });
+    $('lyrEvName').textContent = `${next.emoji || '📅'} ${next.corto} (hoy)`;
+    renderCvChip();
+    if (S.routes && !S.nav) computeRoutes(false);
+  } catch (e) { console.warn('eventos', e); }
+}
+let eventOn = null;
+function updateEvent() {
+  const on = eventMode();
+  for (const id of EV_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  $('lyrEvRow').classList.toggle('hidden', !eventShown());
+  if (on === eventOn) return;
+  eventOn = on;
+  for (const m of eventMarkers) if (on) m.addTo(map); else m.remove();
+}
+const evFar = () => document.body.classList.toggle('ev-far', map.getZoom() < 12.3);
+map.on('zoom', evFar); evFar();
+function showEventPoint(i) {
+  const p = S.event.puntos[i];
+  S.tapped = { lon: p.lon, lat: p.lat, label: p.nombre === EV_KIND[p.tipo] ? `${p.nombre} · ${p.lugar}` : p.nombre, sub: p.lugar };
+  const canStop = S.to && S.stops.length < MAX_STOPS;
+  map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 14), padding: { bottom: window.innerWidth < 700 ? 260 : 0 }, duration: 500 });
+  showSheet(`<div class="place ev-place"><div class="ev-kind">${EV_ICON[p.tipo] || ''} ${esc(EV_KIND[p.tipo] || '')}</div>
+    <div><div class="title">${esc(p.nombre)}</div><div class="sub">${esc(p.lugar)}</div></div>
+    <div class="ev-hour">🕕 ${esc(p.hora)}</div><p class="ev-text">${esc(p.detalle)}</p>
+    <div class="row"><button class="btn-primary" data-act="goto">Ir aquí</button>${canStop ? '<button class="btn-secondary" data-act="addstop">+ Parada</button>' : ''}<button class="btn-secondary" data-act="event">Ver todo</button></div></div>`);
+}
+function showEventSheet() {
+  const ev = S.event;
+  if (!ev) return;
+  const maybe = ev.tramos.filter((t) => t.confirmado === false);
+  const order = Object.keys(EV_KIND);
+  const pts = ev.puntos.map((p, i) => ({ p, i })).sort((a, b) => order.indexOf(a.p.tipo) - order.indexOf(b.p.tipo));
+  showSheet(`<div class="place ev-place"><div><div class="title">${ev.emoji || ''} ${esc(ev.nombre)}</div><div class="sub">${esc(ev.horario)}</div></div>
+    <p class="ev-text">${esc(ev.resumen)}</p>
+    <p class="ev-leg"><span><i class="ln candy"></i>Vía cerrada a los carros</span>${maybe.length ? '<span><i class="ln maybe"></i>Probable, sin confirmar</span>' : ''}</p>
+    <p class="ev-text small">${Date.now() < ev.t0 ? 'Cuando empiece, tus rutas la usarán.' : 'Tus rutas ya la usan'}${maybe.length ? `${Date.now() < ev.t0 ? ' Las' : '; las'} vías punteadas no se usan, por seguridad.` : '.'}</p>
+    <ul class="list ev-list">${pts.map(({ p, i }) => `<li><button class="main" data-act="evpoint" data-id="${i}"><span class="ico">${EV_ICON[p.tipo] || '📍'}</span>
+      <span class="txt"><div class="t">${esc(p.nombre)}</div><div class="s">${esc(p.lugar)} · ${esc(p.hora)}</div></span></button></li>`).join('')}</ul>
+    <details class="ev-tramos"><summary>Los ${ev.sure.length} tramos</summary><ul>${ev.sure.map((t) => `<li><b>${esc(t.nombre)}:</b> ${esc(t.detalle)}</li>`).join('')}</ul>
+      ${maybe.length ? `<b>Sin confirmar</b><ul>${maybe.map((t) => `<li><b>${esc(t.nombre)}:</b> ${esc(t.detalle)}</li>`).join('')}</ul>` : ''}</details>
+    <p class="small ev-src">Fuente: ${ev.fuentes.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.nombre)}</a>`).join(' · ')}</p>
+    <div class="row"><button class="btn-secondary" data-act="evmap">Ver en el mapa</button><button class="btn-secondary" data-act="evopts">Opciones</button><button class="btn-secondary" data-act="closesheet">Cerrar</button></div></div>`);
+}
+function fitEvent() {
+  const b = new maplibregl.LngLatBounds();
+  for (const t of S.event.tramos) for (const l of t.coords) for (const c of l) b.extend(c);
+  map.fitBounds(b, { padding: mapPadding(), duration: 700 });
+}
+const eventClock = (t) => { const d = new Date(t); return d.getHours() === 0 && d.getMinutes() === 0 ? 'medianoche' : clock(d); };
 function renderCvChip() {
   // La hora planeada ya pasó: volver a "salir ya"
   if (S.plan && planWhen() < new Date(Date.now() - (arriveMode() ? 0 : 10 * 60000))) S.plan = null;
@@ -318,11 +427,15 @@ function renderCvChip() {
   let text;
   if (S.cvMode === 'on') text = 'Ciclovía: planeando como activa';
   else if (S.cvMode === 'off') text = 'Ciclovía: no se usa';
+  else if (S.plan && eventAt(departRef())) text = 'Con ' + S.event.corto;
+  else if (!S.plan && eventShown()) text = eventAt(new Date()) ? `${S.event.corto} · hasta ${eventClock(S.event.t1)}` : `${S.event.corto} · hoy ${eventClock(S.event.t0)}`;
   else if (S.plan) text = st.active ? 'Con Ciclovía' : 'Sin Ciclovía';
   else if (st.active) text = 'Ciclovía activa · hasta las 2 p. m.';
   else text = 'Próxima Ciclovía: ' + (st.next ? dayWord(st.next) : '—');
-  $('cvChip').innerHTML = `<span class="pill"></span>${esc(text)}`;
-  $('cvChip').classList.toggle('on', cvActive());
+  const evChip = eventShown() && S.cvMode === 'auto';
+  $('cvChip').innerHTML = `${evChip ? `<span class="ev-emoji">${S.event.emoji || '📅'}</span>` : '<span class="pill"></span>'}${esc(text)}`;
+  $('cvChip').classList.toggle('ev', evChip);
+  $('cvChip').classList.toggle('on', !evChip && !!cvActive());
   $('planLabel').textContent = !S.plan ? 'Salir ya' : (arriveMode() ? 'Llegar ' : 'Salir ') + fmtPlan(planWhen());
   $('planChip').classList.toggle('plan-on', !!S.plan);
   applyLayerVisibility();
@@ -338,7 +451,9 @@ function applyLayerVisibility() {
   // En el modo de ajuste la línea de la ruta se agarra más fácil
   map.setPaintProperty('route-hit', 'line-width', S.edit ? 44 : 26);
   // Con Ciclovía activa (o planeada) los corredores se muestran siempre y resaltados
-  const on = cvActive();
+  const on = !!(cvActive() & 1);
+  updateEvent();
+  document.body.classList.toggle('editing', !!(S.edit || S.draw));
   for (const id of ['ciclovia', 'ciclovia-edge']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   map.setLayoutProperty('ciclovia-off', 'visibility', !on && $('lyrCv').checked ? 'visible' : 'none');
   // Mientras se modifica la ruta, los semáforos se ocultan para ver bien la línea que se arrastra
@@ -567,7 +682,12 @@ function barHtml(r) {
 }
 function cvNames(r) {
   const ids = [...new Set(r.segs.filter((s) => s.cv).map((s) => s.cv))];
-  return ids.map((i) => S.meta.ciclovia[i - 1]?.nombre).filter(Boolean);
+  const info = cvInfo();
+  return ids.filter((i) => i < EVENT_ID).map((i) => info[i - 1]?.nombre).filter(Boolean);
+}
+function evNames(r) {
+  const ids = [...new Set(r.segs.filter((s) => s.cv >= EVENT_ID).map((s) => s.cv - EVENT_ID))];
+  return ids.map((i) => S.event?.sure[i]?.nombre).filter(Boolean);
 }
 function groupTitle(g, n) {
   if (g.key === 'custom') return '✋ Tu ruta';
@@ -611,6 +731,11 @@ function notesHtml(r) {
   const out = [];
   const cvs = cvNames(r);
   if (cvs.length) out.push(`<div class="good">● Usa la Ciclovía: ${esc(cvs.join(', '))}</div>`);
+  const evs = evNames(r);
+  if (evs.length) {
+    out.push(`<div class="good ev">${S.event.emoji || '●'} Usa la ${esc(S.event.corto)}: ${esc(evs.join(', '))}</div>`);
+    if (r.arrive > new Date(S.event.t1)) out.push(`<div class="warn">⚠ La ${esc(S.event.corto)} termina a ${eventClock(S.event.t1)} y llegarías a las ${clock(r.arrive)}</div>`);
+  }
   if (cvs.length && S.cvMode === 'auto') {
     const close = new Date(r.depart); close.setHours(0, CICLOVIA_END, 0, 0);
     if (r.arrive > close) out.push(`<div class="warn">⚠ La Ciclovía cierra a las 2 p. m. y llegarías a las ${clock(r.arrive)}</div>`);
@@ -680,6 +805,7 @@ function routeIssues(r) {
 }
 // ¿La ruta se planeó con Ciclovía o solo con ciclorrutas?
 function cvLine(r) {
+  if (r.cv & 2) return `<span class="cv-tag ev">Con ${esc(S.event?.corto || 'evento')}</span>`;
   if (r.cv) return S.cvMode === 'on' ? '<span class="cv-tag on">Con Ciclovía (planeada como activa)</span>' : '<span class="cv-tag on">Con Ciclovía</span>';
   if (S.cvMode === 'off') return '<span class="cv-tag">Sin Ciclovía (desactivada)</span>';
   return `<span class="cv-tag">Sin Ciclovía${S.plan ? ' a esa hora' : ' ahora'} · por ciclorrutas</span>`;
@@ -1016,6 +1142,7 @@ function applyShortcuts() {
   S.legCache = new Map(); // el grafo cambia: las rutas guardadas en caché ya no sirven
   const res = S.baseGraph.withShortcuts(S.shortcuts.map((s) => ({ id: s.id, name: s.name, coords: s.coords })), S.names);
   S.graph = res.graph;
+  if (S.event) S.graph.setEvent(S.event.sure.map((t) => t.coords));
   S.scFailed = res.failed;
   setGeo('bikenet', S.graph.bikeNetworkGeoJSON());
 }
@@ -1437,6 +1564,10 @@ $('sheet').addEventListener('click', (ev) => {
   const act = b.dataset.act, id = b.dataset.id;
   if (act === 'start') startNav();
   else if (act === 'close') resetTrip();
+  else if (act === 'event') showEventSheet();
+  else if (act === 'evpoint') showEventPoint(+id);
+  else if (act === 'evmap') { hideSheet(); fitEvent(); if (S.routes) renderRouteSheet(); }
+  else if (act === 'evopts') { ev.stopPropagation(); hideSheet(); if (S.routes) renderRouteSheet(); togglePopover('cvMenu', $('cvChip')); }
   else if (act === 'closesheet') { hideSheet(); if (S.routes) renderRouteSheet(); }
   else if (act === 'gps') { startGeo(true); toast('Buscando tu ubicación…'); }
   else if (act === 'pickfrom') { hideSheet(); S.pick = 'from'; toast('Toca el mapa para elegir desde dónde sales', 4000); }
@@ -1494,6 +1625,10 @@ function netInfoHtml(pt) {
       out.push(`<div class="net-info"><b><i class="ln ${f.properties.cat}"></i>${info[0]}${name ? ' · ' + esc(name) : ''}</b><span>${info[1]}</span>
         ${one ? '<span class="ow">➜ Un solo sentido: sigue las flechas. En contravía no está permitido; si vas al revés, bájate y camina.</span>' : '<span class="ow two">⇄ Doble sentido.</span>'}</div>`);
     }
+  }
+  if (eventMode() && map.getLayer('event')) {
+    const f = map.queryRenderedFeatures(box, { layers: ['event-casing', 'event-maybe'] })[0];
+    if (f) out.push(`<div class="net-info ev"><b><i class="ln ${f.properties.ok ? 'candy' : 'maybe'}"></i>${esc(S.event.corto)} · ${esc(f.properties.n)}</b><span>${esc(f.properties.d)}. ${f.properties.ok ? esc(S.event.horario) + ', sin carros.' : ''}</span></div>`);
   }
   if (map.getLayer('ciclovia') && map.getLayoutProperty('ciclovia', 'visibility') === 'visible') {
     const f = map.queryRenderedFeatures(box, { layers: ['ciclovia'] })[0];
@@ -1658,7 +1793,7 @@ function togglePopover(id, anchor) {
   }
 }
 $('layersBtn').onclick = (e) => { e.stopPropagation(); togglePopover('layersMenu'); };
-$('cvChip').onclick = (e) => { e.stopPropagation(); togglePopover('cvMenu', $('cvChip')); };
+$('cvChip').onclick = (e) => { e.stopPropagation(); if ($('cvChip').classList.contains('ev') && !S.nav) showEventSheet(); else togglePopover('cvMenu', $('cvChip')); };
 $('planChip').onclick = (e) => {
   e.stopPropagation();
   const next = nextCicloviaDate(new Date(), '07:00');
@@ -1677,7 +1812,7 @@ function setPlanMenuMode(mode) {
   for (const b of $('planMode').children) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-checked', b.dataset.mode === mode); }
   $('planOk').textContent = mode === 'arrive' ? 'Planear llegada' : 'Planear salida';
 }
-const planToast = () => toast(!S.plan ? 'Sales ya' : `${arriveMode() ? 'Llegada' : 'Salida'}: ${fmtPlan(planWhen())} · ${cvActive() ? 'con Ciclovía' : 'sin Ciclovía'}`, 3500);
+const planToast = () => toast(!S.plan ? 'Sales ya' : `${arriveMode() ? 'Llegada' : 'Salida'}: ${fmtPlan(planWhen())} · ${cvActive() & 2 ? 'con ' + S.event.corto : cvActive() ? 'con Ciclovía' : 'sin Ciclovía'}`, 3500);
 $('planMenu').addEventListener('click', (e) => {
   const mb = e.target.closest('[data-mode]');
   if (mb) { setPlanMenuMode(mb.dataset.mode); return; }
@@ -1701,6 +1836,7 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.popover')) for (const p of POPS) $(p).classList.add('hidden');
 });
 $('lyrBike').onchange = applyLayerVisibility;
+$('lyrEv').onchange = applyLayerVisibility;
 $('lyrCv').onchange = applyLayerVisibility;
 $('lyrSig').checked = store.get('cb.lyrSig', true);
 $('lyrSig').onchange = () => { store.set('cb.lyrSig', $('lyrSig').checked); applyLayerVisibility(); };
@@ -1790,7 +1926,7 @@ function startNav() {
   if (S.from && S.me && distM(llOf(S.from), S.me.ll) > 300 && !SIM) {
     toast('La navegación sigue tu GPS; empezará cuando llegues a la ruta', 4000);
   }
-  S.nav = new Navigator(r, S.names, S.meta.ciclovia, [...S.stops]);
+  S.nav = new Navigator(r, S.names, cvInfo(), [...S.stops]);
   S.follow = true;
   hideSheet();
   $('topbar').classList.add('hidden');
@@ -1855,7 +1991,7 @@ function navTick() {
         S.routes[S.selected] = r;
         S.routes.groups = [{ key: S.selected, members: [S.selected] }];
         S.rerouted = true;
-        S.nav = new Navigator(r, S.names, S.meta.ciclovia, rest.filter((w) => w.kind === 'stop').map((w) => S.stops[w.stop]));
+        S.nav = new Navigator(r, S.names, cvInfo(), rest.filter((w) => w.kind === 'stop').map((w) => S.stops[w.stop]));
         drawRoutes();
         if (S.voice) speak('Ruta recalculada. ' + S.nav.man[0].text);
       }
@@ -1947,6 +2083,7 @@ async function boot() {
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     renderCvChip();
     setInterval(renderCvChip, 60000);
+    loadEvents();
     startGeo(false);
     if (SIM) {
       S.me = { ll: [-74.0645, 4.6486], acc: 10, speed: 0 };

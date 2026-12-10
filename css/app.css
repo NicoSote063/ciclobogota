@@ -355,3 +355,27 @@ dialog p.firma { justify-content: flex-start; margin-top: 14px; }
   .sheet { left: 12px; right: auto; bottom: 12px; border-radius: 20px; width: 440px; max-height: calc(100vh - var(--top-h, 160px) - 24px); }
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right, #fabs, .toast { --sheet-h: 0px; }
 }
+
+/* Eventos de hoy (Ciclovía Nocturna de Navidad…): rojo y blanco */
+.chip.ev { background: #d90429; color: #fff; font-weight: 700; border: 2px solid #fff; }
+.ev-emoji { font-size: 15px; line-height: 1; }
+.ln.candy { height: 10px; border: 1px solid #d90429; border-radius: 3px; background: repeating-linear-gradient(-45deg, #d90429 0 4px, #fff 4px 7px); }
+.ln.maybe { border-top: 3px dashed #d90429; opacity: .75; }
+.cv-tag.ev, .good.ev { color: #c00024; }
+.ev-pin { width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 3px solid #d90429; box-shadow: var(--shadow); display: grid; place-items: center; font-size: 16px; line-height: 1; cursor: pointer; }
+.ev-pin.main { width: 36px; height: 36px; font-size: 19px; background: #d90429; border-color: #fff; z-index: 1; }
+.ev-far .ev-pin:not(.main) { width: 14px; height: 14px; font-size: 0; border-width: 3px; }
+.ev-far .ev-pin.main { width: 28px; height: 28px; font-size: 15px; }
+.editing .ev-pin { pointer-events: none; opacity: .55; }
+.net-info.ev { background: #fff5f6; border-color: #fecdd3; }
+.ev-place .ev-kind { color: #c00024; font-weight: 700; font-size: 13px; }
+.ev-place .ev-hour { font-weight: 600; font-size: 14px; }
+.ev-place .ev-text { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
+.ev-place .ev-text.small { font-size: 13px; }
+.ev-leg { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
+.ev-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.ev-list { max-height: 30vh; overflow-y: auto; }
+.ev-tramos { font-size: 13.5px; color: var(--ink-2); }
+.ev-tramos summary { font-weight: 600; padding: 6px 0; cursor: pointer; }
+.ev-tramos ul { margin: 4px 0 8px; padding-left: 18px; }
+.ev-src { margin: 0; } .ev-src a { color: #c00024; }

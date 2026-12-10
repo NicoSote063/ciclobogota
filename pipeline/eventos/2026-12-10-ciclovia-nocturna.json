@@ -1,0 +1,73 @@
+{
+  "id": "ciclovia-nocturna-2026-12-10",
+  "nombre": "Ciclovía Nocturna de Navidad",
+  "corto": "Ciclovía Nocturna",
+  "tema": "navidad",
+  "emoji": "🎄",
+  "mostrarDesde": "2026-12-10T00:00:00-05:00",
+  "inicio": "2026-12-10T18:00:00-05:00",
+  "fin": "2026-12-11T00:00:00-05:00",
+  "horario": "Hoy, de 6:00 p. m. a medianoche",
+  "resumen": "Edición 50: 91 km cerrados a los carros en 11 tramos. Lleva luz blanca adelante, luz roja atrás y casco.",
+  "fuentes": [
+    {"nombre": "IDRD", "url": "https://www.idrd.gov.co/noticias/bogota-calienta-la-navidad-sobre-ruedas-con-91-kilometros-de-ciclovia-nocturna-este-10-de"},
+    {"nombre": "Alcaldía: actividades", "url": "https://bogota.gov.co/mi-ciudad/cultura-recreacion-y-deporte/2026-12/actividades-de-la-ciclovia-nocturna-para-jueves-10-de-diciembre-2026"},
+    {"nombre": "Alcaldía: alumbrados", "url": "https://bogota.gov.co/mi-ciudad/cultura-recreacion-y-deporte/2026-12/alumbrados-navideno-en-bogota-2026-parque-nacional-y-parque-alcala"}
+  ],
+  "tramos": [
+    {"nombre": "Avenida Boyacá", "detalle": "Entre el parque El Tunal y la calle 170", "partes": [
+      {"corredor": "TRM13", "linea": 0, "desde": [-74.13948, 4.57332]},
+      {"corredor": "TRM06", "linea": 0},
+      {"corredor": "TRM01", "linea": 0, "hasta": [-74.06559, 4.76056]}]},
+    {"nombre": "Calle 170", "detalle": "Entre la avenida Boyacá y la carrera Novena, por la ciclorruta del separador central", "partes": [
+      {"corredor": "TRM04", "linea": 3, "desde": [-74.0318, 4.7484], "hasta": [-74.0660, 4.7605]}]},
+    {"nombre": "Carrera Novena", "detalle": "Entre las calles 170 y 116", "partes": [
+      {"corredor": "TRM04", "linea": 3, "hasta": [-74.0318, 4.7484]},
+      {"corredor": "TRM04", "linea": 0},
+      {"corredor": "TRM02", "linea": 1}]},
+    {"nombre": "Calle 116", "detalle": "Entre las carreras Séptima y Novena", "partes": [
+      {"corredor": "TRM02", "linea": 0, "hasta": [-74.0351, 4.6945]}]},
+    {"nombre": "Carrera 15", "detalle": "Entre las calles 127 y 72", "partes": [{"corredor": "TRM03", "linea": 1}]},
+    {"nombre": "Carrera Séptima", "detalle": "Entre la avenida Primero de Mayo y la calle 92", "partes": [
+      {"corredor": "TRM08", "linea": 0},
+      {"corredor": "TRM09", "linea": 0, "desde": [-74.0698, 4.6112]},
+      {"corredor": "TRM08", "linea": 1},
+      {"corredor": "TRM03", "linea": 0, "hasta": [-74.0437, 4.6717]}]},
+    {"nombre": "Calle 26", "detalle": "Entre las carreras 60 y 96", "partes": [{"corredor": "TRM10", "linea": 0}]},
+    {"nombre": "Carrera 60", "detalle": "Entre las calles 26 y 53", "partes": [
+      {"corredor": "TRM05", "linea": 0, "hasta": [-74.09308, 4.65211]}]},
+    {"nombre": "Carrera 50", "detalle": "Entre la avenida de Las Américas y la autopista Sur", "partes": [
+      {"corredor": "TRM07", "linea": 0, "desde": [-74.1060, 4.6285]}]},
+    {"nombre": "Calle 17 Sur", "detalle": "Entre las carreras Séptima y 50", "partes": [{"corredor": "TRM14", "linea": 1}]},
+    {"nombre": "Calle 39 Sur", "detalle": "Entre la carrera 50 y la avenida Boyacá", "partes": [{"corredor": "TRM14", "linea": 0}]},
+    {"nombre": "Calle 116 (Kr 9 a Av. Boyacá)", "confirmado": false, "detalle": "La lista oficial no lo nombra, pero ahí hay un punto de hidratación y sin él no se completan los 91 km anunciados. Confírmalo con los guardianes", "partes": [
+      {"corredor": "TRM02", "linea": 0, "desde": [-74.0351, 4.6945]},
+      {"corredor": "TRM02", "linea": 2}]},
+    {"nombre": "Calle 26 (Kr 7 a Kr 60)", "confirmado": false, "detalle": "La lista oficial no lo nombra, pero ahí hay actividades (Parque Renacimiento) y sin él no se completan los 91 km anunciados. Confírmalo con los guardianes", "partes": [
+      {"corredor": "TRM09", "linea": 0, "hasta": [-74.0698, 4.6112]}]},
+    {"nombre": "Calle 72 (Kr 15 a Kr 7)", "confirmado": false, "detalle": "Por aquí pasa el Bicikaraoke de las 6:30 p. m. No está en la lista oficial de vías cerradas", "partes": [
+      {"corredor": "TRM05", "linea": 0, "desde": [-74.0616, 4.6592]}]}
+  ],
+  "puntos": [
+    {"tipo": "alumbrado", "nombre": "Parque Nacional", "lugar": "Carrera 7 con calle 37", "hora": "Alumbrado de 6 p. m. a medianoche · actividades de 6:30 a 9:30 p. m.", "detalle": "El centro de la noche: árboles gigantes, túneles y senderos de luz, tarima, Bosque Encantado, Desafíos Navideños, Fábrica de Sueños, recorrido a la Torre del Reloj, baile fitness, fútbol tenis y futbolín. Aquí termina el Bicikaraoke.", "lon": -74.0653, "lat": 4.6246},
+    {"tipo": "alumbrado", "nombre": "Parque Alcalá", "lugar": "Calle 136 con carreras 19 a 21", "hora": "De 6 p. m. a medianoche", "detalle": "Árbol monumental de colores, pesebre luminoso, camino de velas y túneles de luz. Queda fuera de la Ciclovía: lo más cerca es la carrera 15 con calle 127.", "lon": -74.04924, "lat": 4.72133},
+    {"tipo": "alumbrado", "nombre": "Plaza de Usaquén", "lugar": "Carrera 6A con calle 119", "hora": "Esta temporada, de noche", "detalle": "Árbol de 11 metros, 18 figuras y pesebre hechos con más de 80.000 botellas recicladas. Queda a pocas cuadras de la calle 116.", "lon": -74.03098, "lat": 4.69525},
+    {"tipo": "alumbrado", "nombre": "Parque Fundacional de Fontibón", "lugar": "Plaza Fundacional de Fontibón", "hora": "Esta temporada, de noche", "detalle": "Alumbrado local, encendido el 9 de diciembre. Queda fuera de la Ciclovía.", "lon": -74.14344, "lat": 4.67378},
+    {"tipo": "actividad", "nombre": "Parque Francia", "lugar": "Carrera 15 con calle 106", "hora": "De 6:30 a 9:30 p. m.", "detalle": "Guardianes de la Navidad: juegos, cupcakes, baile fitness, pickleball y bádminton. De aquí sale el Bicikaraoke a las 6:30 p. m. (carrera 15, calle 72 y Séptima hasta el Parque Nacional).", "lon": -74.04608, "lat": 4.6905},
+    {"tipo": "actividad", "nombre": "Colina", "lugar": "Av. Boyacá con calle 152", "hora": "De 6:30 a 9:30 p. m.", "detalle": "Guardianes de la Navidad: juegos, cupcakes, baile fitness y destrezas en bici. Llegada del bicipaseo del norte hacia las 7:30 p. m.", "lon": -74.06585, "lat": 4.73775},
+    {"tipo": "actividad", "nombre": "Parque El Sol", "lugar": "Carrera 50 con calle 3", "hora": "De 6:30 a 9:30 p. m.", "detalle": "Guardianes de la Navidad: juegos, cupcakes, baile fitness y destrezas en bici. Llegada del bicipaseo del sur hacia las 7:30 p. m.", "lon": -74.1150, "lat": 4.6145},
+    {"tipo": "actividad", "nombre": "Parque Renacimiento", "lugar": "Calle 26 con carrera 19B", "hora": "De 6:30 a 9:30 p. m.", "detalle": "Guardianes de la Navidad: juegos, cupcakes y baile fitness.", "lon": -74.0770, "lat": 4.6200},
+    {"tipo": "hidratacion", "nombre": "Hidratación", "lugar": "Calle 116 con Av. Córdoba", "hora": "Durante la Ciclovía", "detalle": "Agua gratis.", "lon": -74.0672, "lat": 4.7018},
+    {"tipo": "hidratacion", "nombre": "Hidratación", "lugar": "Calle 26 con Av. Boyacá", "hora": "Durante la Ciclovía", "detalle": "Agua gratis.", "lon": -74.1112, "lat": 4.6665},
+    {"tipo": "hidratacion", "nombre": "Hidratación", "lugar": "Av. Boyacá con Av. Primero de Mayo", "hora": "Durante la Ciclovía", "detalle": "Agua gratis.", "lon": -74.1394, "lat": 4.6187},
+    {"tipo": "salud", "nombre": "Cuídate y sé feliz", "lugar": "Carrera 15 con calle 88", "hora": "Durante la Ciclovía", "detalle": "Secretaría de Salud: consulta breve sobre tu salud y pruebas de ITS.", "lon": -74.05396, "lat": 4.67278},
+    {"tipo": "salud", "nombre": "Cuídate y sé feliz", "lugar": "Carrera 7 con calle 28", "hora": "Durante la Ciclovía", "detalle": "Secretaría de Salud: consulta breve sobre tu salud y pruebas de ITS.", "lon": -74.06917, "lat": 4.61501},
+    {"tipo": "salud", "nombre": "Cuídate y sé feliz", "lugar": "Av. Boyacá con calle 12B", "hora": "Durante la Ciclovía", "detalle": "Secretaría de Salud: consulta breve sobre tu salud y pruebas de ITS.", "lon": -74.13025, "lat": 4.64604},
+    {"tipo": "salud", "nombre": "Cuídate y sé feliz", "lugar": "Av. Boyacá con carrera 24", "hora": "Durante la Ciclovía", "detalle": "Secretaría de Salud: consulta breve sobre tu salud y pruebas de ITS.", "lon": -74.13948, "lat": 4.57332},
+    {"tipo": "mascotas", "nombre": "Zona de mascotas y batucada", "lugar": "Carrera 15 con calle 85", "hora": "Durante la Ciclovía", "detalle": "Juegos, hidratación y veterinario gratis para tu mascota (Gabrica), y batucada de Bodytech.", "lon": -74.0550, "lat": 4.6705},
+    {"tipo": "musica", "nombre": "Tarima de actividad física", "lugar": "Carrera 15 con calle 116", "hora": "Durante la Ciclovía", "detalle": "Clases en tarima de Bodytech y campaña de prudencia de Movilidad.", "lon": -74.04334, "lat": 4.69622},
+    {"tipo": "musica", "nombre": "Tarima de actividad física", "lugar": "Av. Boyacá con calle 138", "hora": "Durante la Ciclovía", "detalle": "Clases en tarima de Bodytech y destrezas en bici.", "lon": -74.0685, "lat": 4.72979},
+    {"tipo": "musica", "nombre": "Batucada", "lugar": "Av. Boyacá con calle 86A", "hora": "Durante la Ciclovía", "detalle": "Batucada de Bodytech.", "lon": -74.08578, "lat": 4.69638},
+    {"tipo": "musica", "nombre": "Batucada", "lugar": "Carrera 7 con calle 72", "hora": "Durante la Ciclovía", "detalle": "Batucada de Bodytech.", "lon": -74.0554, "lat": 4.6549}
+  ]
+}
