@@ -85,7 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,8 +96,37 @@ jobs:
           cp -r index.html manifest.webmanifest sw.js css js icons data _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
+      # El nombre lleva el número de intento: al volver a ejecutar el flujo no se repite el del paquete anterior
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
+      # GitHub a veces tarda unos segundos en mostrar el paquete recién subido y deploy-pages falla con
+      # "No artifacts named github-pages": se espera un poco y, si falla, se reintenta.
+      - name: Esperar a que el paquete esté disponible
+        run: sleep 15
       - id: deploy
+        name: Publicar
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Esperar antes del segundo intento
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: deploy2
+        name: Publicar (segundo intento)
+        if: steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Esperar antes del último intento
+        if: steps.deploy2.outcome == 'failure'
+        run: sleep 90
+      - id: deploy3
+        name: Publicar (último intento)
+        if: steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
