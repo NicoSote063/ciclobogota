@@ -1,0 +1,6 @@
+{
+  "type": "FeatureCollection",
+  "name": "Mecánicos y talleres de la comunidad CicloBogotá",
+  "description": "Mecánicos de la calle, talleres y bombas de aire reportados desde la app y aprobados por un mantenedor (issue con la etiqueta 'aprobado').",
+  "features": []
+}

@@ -1,6 +1,6 @@
 {
- "version": "202612051739",
- "generado": "2026-12-05T17:39:21+00:00",
+ "version": "202612111511",
+ "generado": "2026-12-11T15:11:57+00:00",
  "formato": 2,
  "fuentes": {
   "osm": {
@@ -27,10 +27,10 @@
  "estadisticas": {
   "nodos": 167092,
   "tramos": 247092,
-  "km_segregada": 617,
+  "km_segregada": 622,
   "km_bicicarril": 74,
-  "km_compartida": 86,
-  "km_andenes": 2404,
+  "km_compartida": 85,
+  "km_andenes": 2402,
   "km_calles_con_anden": 6592,
   "km_idu_agregados": 37,
   "semaforos": 2190,
@@ -157,6 +157,6 @@
   }
  ],
  "bytes": {
-  "graph": 2914587
+  "graph": 2919898
  }
 }

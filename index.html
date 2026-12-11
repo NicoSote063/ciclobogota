@@ -54,7 +54,7 @@
     <div id="editSteps"></div>
     <div id="editHint" class="draw-hint">Arrastra la línea azul con el dedo hasta la calle o ciclorruta por donde prefieres ir.</div>
     <div id="editIssue" class="edit-issue hidden"></div>
-    <button id="editDrawSc" class="bar-link">✏️ ¿Cruzas por un parque o un andén? Dibuja un atajo</button>
+    <button id="editDrawSc" class="bar-btn">✏️ Dibujar un atajo donde quieras</button>
   </section>
   <section id="editActions" class="draw-actions hidden">
     <button id="editUndo" class="btn-secondary">Deshacer</button>
@@ -69,6 +69,9 @@
     </button>
     <button id="savedBtn" class="fab" aria-label="Mis lugares, rutas y atajos">
       <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></svg>
+    </button>
+    <button id="servBtn" class="fab fab-taller" aria-label="Talleres y cicloparqueaderos cerca, y reportar un mecánico">
+      <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
     </button>
     <button id="locateBtn" class="fab" aria-label="Centrar en mi ubicación">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
@@ -88,6 +91,12 @@
     <label><input type="checkbox" id="lyrCv"> <i class="ln band"></i> Corredores de Ciclovía</label>
     <p class="small net-note">Cuando hay Ciclovía sus corredores se resaltan solos en morado. Tu ruta se dibuja encima en azul, con borde blanco.</p>
     <label><input type="checkbox" id="lyrSig"> Semáforos en la ruta</label>
+    <label><input type="checkbox" id="lyrTal" checked> <i class="sv-dot"></i> Talleres y mecánicos</label>
+    <div class="net-legend" aria-hidden="true">
+      <span><i class="sv-dot mecanico"></i>Mecánico de la calle</span><span><i class="sv-dot"></i>Taller o tienda</span>
+    </div>
+    <label><input type="checkbox" id="lyrParq" checked> <i class="sv-dot p">P</i> Cicloparqueaderos</label>
+    <p class="small net-note">Acércate para verlos. Borde amarillo = con sello de calidad; gris = solo para usuarios del lugar.</p>
     <button id="drawBtn" class="link">✏️ Dibujar un atajo</button>
     <button id="aboutBtn" class="link">Acerca de los datos</button>
   </div>
@@ -155,6 +164,9 @@
     </div>
     <div class="nav-actions">
       <button id="voiceBtn" class="icon-btn" aria-label="Voz"></button>
+      <button id="navServBtn" class="icon-btn" aria-label="Talleres cerca y reportar un mecánico">
+        <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      </button>
       <button id="recenterBtn" class="btn-secondary hidden">Centrar</button>
       <button id="endNavBtn" class="btn-danger">Terminar</button>
     </div>

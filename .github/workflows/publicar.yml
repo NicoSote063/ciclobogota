@@ -13,7 +13,7 @@ on:
         description: "Volver a descargar OSM, IDU e IDRD y reconstruir el grafo"
         type: boolean
         default: true
-  # Atajos propuestos desde la app: al ponerle la etiqueta "aprobado" a un issue se agregan al mapa
+  # Atajos y talleres propuestos desde la app: al ponerle la etiqueta "aprobado" a un issue se agregan al mapa
   issues:
     types: [labeled]
 
@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r pipeline/requirements.txt
-      - name: Agregar el atajo aprobado
+      - name: Agregar el atajo o taller aprobado
         id: atajo
         if: github.event_name == 'issues'
         env:
@@ -51,18 +51,23 @@ jobs:
         run: python pipeline/add_atajo.py
       - name: Construir grafo de rutas
         run: python pipeline/build.py --cache /tmp/cb-cache --out data --refresh
+      # Si los datos de Movilidad no responden se publica lo demás y se conserva lo que ya había
+      - name: Cicloparqueaderos y talleres
+        continue-on-error: true
+        run: python pipeline/servicios.py --cache /tmp/cb-cache --out data --refresh
       - name: Guardar datos nuevos en el repositorio
         env:
           NOMBRE: ${{ steps.atajo.outputs.nombre }}
+          QUE: ${{ steps.atajo.outputs.que }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data pipeline/atajos.geojson
+          git add data pipeline/atajos.geojson pipeline/talleres.geojson
           if git diff --cached --quiet; then
             echo "Sin cambios en los datos"
           elif [ -n "$ISSUE_NUMBER" ]; then
-            git commit -m "Atajo #$ISSUE_NUMBER: $NOMBRE"
+            git commit -m "$QUE #$ISSUE_NUMBER: $NOMBRE"
             git push
           else
             git commit -m "Datos actualizados $(date -u +%Y-%m-%d)"
@@ -73,8 +78,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          QUE: ${{ steps.atajo.outputs.que }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "¡Gracias! El atajo ya quedó en el mapa de CicloBogotá; llega a todos la próxima vez que abran la app."
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "¡Gracias! Tu reporte (${QUE,,}) ya quedó en el mapa de CicloBogotá; llega a todos la próxima vez que abran la app."
           gh issue close "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
 
   publicar:

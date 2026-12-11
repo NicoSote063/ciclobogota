@@ -5,6 +5,7 @@ export const BI = { NONE: 0, SEGREGATED: 1, PAINTED: 2, SHARED: 3 };
 // SIDEWALK: la calle tiene andén a lo largo; ANDEN: el tramo es un andén o cruce peatonal dibujado aparte
 export const FL = { FWD: 1, BWD: 2, IDU: 4, UNPAVED: 8, CONNECTOR: 16, SHORTCUT: 32, SIDEWALK: 64, ANDEN: 128 };
 export const EVENT_ID = 100; // los corredores de un evento se numeran desde aquí (los de la Ciclovía, desde 1)
+export const SHORTCUT_R = 120; // los extremos de un atajo se unen a la vía que haya a menos de estos metros
 const SWB = 1 << 29; // marca en prev[]: ese tramo se recorrió por el andén
 
 const LAT0 = 4.65, LON0 = -74.10;
@@ -42,19 +43,26 @@ export const PROFILES = {
     rt: [1.05, 1.4, 1.7, 1.8, 2.4, 3.3, 4.5, 8.0, 3.5, 2.2],
   },
   rapida: {
-    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, ev: 0.95, unpaved: 1.2, shortcut: 1.15, anden: 2.1, sig: 90,
+    seg: 1.0, painted: 1.0, paintedBig: 1.05, shared: 1.05, cv: 0.95, ev: 0.95, unpaved: 1.2, shortcut: 1.15, anden: 3.0, sig: 90,
     rt: [1.0, 1.15, 1.1, 1.2, 1.15, 1.25, 1.5, 2.5, 3.0, 1.4],
   },
   // Pocas paradas: evita semáforos y tramos caminando, sin dejar de lado la seguridad
   fluida: {
-    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, ev: 0.7, unpaved: 1.35, shortcut: 1.05, anden: 3.3, sig: 320,
+    seg: 1.0, painted: 1.1, paintedBig: 1.3, shared: 1.2, cv: 0.95, ev: 0.7, unpaved: 1.35, shortcut: 1.05, anden: 6.0, sig: 320,
     rt: [1.0, 1.25, 1.35, 1.45, 1.7, 2.2, 3.0, 5.0, 8.0, 1.8],
   },
 };
+// "Más Ciclovía": la ruta segura, pero cada metro por la Ciclovía (o por un evento) cuesta mucho menos, así que
+// vale la pena desviarse por ella. De la que más se desvía a la que menos (se usa la primera sin vuelta exagerada).
+export const CV_PROFILES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((f, i) => {
+  const key = 'ciclovia' + (i || '');
+  PROFILES[key] = { ...PROFILES.segura, cv: f, ev: f, sig: 15 };
+  return key;
+});
 export const PROFILE_KEYS = ['segura', 'rapida', 'fluida'];
 const MIN_FACTOR = 0.95;
-// Costo mínimo por metro (para la estimación de A*): las vías de un evento pueden costar menos que una ciclorruta
-const minFactor = (profile, cvActive) => (cvActive & 2 ? Math.min(MIN_FACTOR, PROFILES[profile].ev) : MIN_FACTOR);
+// Costo mínimo por metro (para la estimación de A*): la Ciclovía o un evento pueden costar menos que una ciclorruta
+const minFactor = (profile, cvActive) => Math.min(MIN_FACTOR, cvActive & 1 ? PROFILES[profile].cv : 1, cvActive & 2 ? PROFILES[profile].ev : 1);
 export const SIGNAL_WAIT = 20; // segundos promedio por semáforo
 const ANDEN_KMH = 9;
 // Punto de paso de una ruta modificada: se miran los tramos a menos de VIA_R m y se elige el que deja la
@@ -314,6 +322,16 @@ export class Graph {
     if (!a) return b;
     if (b && b.dist + 40 < a.dist) return b;
     return a;
+  }
+
+  // Vía a la que se une el extremo de un atajo: la más cercana, prefiriendo calles y ciclorrutas a los andenes
+  snapShortcut(ll) {
+    let best = null, bs = Infinity;
+    for (const p of this.edgesNear(ll[0], ll[1], SHORTCUT_R, (e) => !(this.efl[e] & FL.CONNECTOR))) {
+      const s = p.dist + (this.ert[p.e] === RT.WALK ? 12 : 0);
+      if (s < bs) { bs = s; best = p; }
+    }
+    return best;
   }
 
   // Corredor sin carros al que pertenece el tramo. cvActive: 1 (o true) = Ciclovía de domingo, 2 = evento, 3 = ambos.
@@ -730,7 +748,6 @@ export class Graph {
    */
   withShortcuts(list, names) {
     if (!list.length) return { graph: this, added: [], failed: [] };
-    const okEdge = (e) => !(this.efl[e] & FL.CONNECTOR);
     // 1) Ubicar los extremos sobre el grafo base
     const splits = new Map(); // tramo -> [{d (m de geometría), point, node}]
     const ends = [];
@@ -754,8 +771,8 @@ export class Graph {
     for (const sc of list) {
       const c = sc.coords;
       if (!c || c.length < 2) { failed.push(sc.id); continue; }
-      const a = this.nearestEdge(c[0][0], c[0][1], 40, okEdge);
-      const b = this.nearestEdge(c[c.length - 1][0], c[c.length - 1][1], 40, okEdge);
+      const a = this.snapShortcut(c[0]);
+      const b = this.snapShortcut(c[c.length - 1]);
       if (!a || !b) { failed.push(sc.id); continue; }
       ends.push({ sc, na: nodeAt(a), nb: nodeAt(b) });
     }

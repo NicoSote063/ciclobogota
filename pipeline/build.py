@@ -21,6 +21,7 @@ import argparse
 import collections
 import datetime
 import gzip
+import heapq
 import json
 import math
 import os
@@ -68,6 +69,10 @@ FL_SIDEWALK, FL_ANDEN = 64, 128
 # Semáforos: un nodo con semáforo a menos de SIG_R m de una intersección la marca;
 # las intersecciones marcadas a menos de SIG_CLUSTER m entre sí cuentan como una sola.
 SIG_R, SIG_CLUSTER, SIG_MID = 20.0, 35.0, 25.0
+# Una cebra a menos de SIG_CROSS m de una intersección con semáforo también lo tiene
+SIG_CROSS = 30.0
+# Una ciclorruta que se corta en un cruce y sigue a menos de GAP_M m se une por la cebra o el andén que las conecta
+GAP_M = 60.0
 
 # Dominio RBiClase del IDU -> bi
 IDU_CLASS = {
@@ -346,6 +351,70 @@ def load_lines(path):
                 yield feat["properties"], line
 
 
+def join_bike_gaps(edges, coords):
+    """Une las ciclorrutas que en el mapa se cortan en un cruce: donde una termina y otra sigue a menos de GAP_M m,
+    los pedazos de cebra, andén o sendero que las conectan pasan a ser ciclorruta. Devuelve (tramos, índices unidos)."""
+    def infra(e):
+        return e[3] == RT_CYCLEWAY or e[4] in (BI_SEGREGATED, BI_PAINTED)
+
+    xy = {}
+    for e in edges:
+        for n in e[:2]:
+            if n not in xy:
+                xy[n] = proj(*coords[n])
+    inf_adj, oth_adj = collections.defaultdict(list), collections.defaultdict(list)
+    for i, e in enumerate(edges):
+        for a, b in ((e[0], e[1]), (e[1], e[0])):
+            (inf_adj if infra(e) else oth_adj)[a].append((i, b, e[2]))
+
+    def search(src, adj, limit):
+        """Dijkstra corto: {nodo: (distancia, tramo, nodo anterior)}"""
+        dist, heap = {src: (0.0, None, None)}, [(0.0, src)]
+        while heap:
+            d, n = heapq.heappop(heap)
+            if d > dist[n][0]:
+                continue
+            for (i, m, L) in adj.get(n, ()):
+                # por la calzada solo si no hay cebra o andén
+                nd = d + (L if edges[i][3] == RT_WALK else 1.5 * L)
+                if nd <= limit and (m not in dist or nd < dist[m][0]):
+                    dist[m] = (nd, i, n)
+                    heapq.heappush(heap, (nd, m))
+        return dist
+
+    promoted = set()
+    for d, lst in list(inf_adj.items()):
+        if len(lst) != 1:
+            continue
+        i, other, L = lst[0]
+        e = edges[i]
+        shp = [proj(*q) for q in e[8]]
+        before = (shp[-1] if e[1] == d else shp[0]) if shp else xy[other]
+        dx, dy = xy[d][0] - before[0], xy[d][1] - before[1]
+        dl = math.hypot(dx, dy) or 1.0
+        found = search(d, oth_adj, GAP_M)
+        near = sorted((v[0], n) for n, v in found.items() if n != d and n in inf_adj)
+        if not near:
+            continue
+        own = search(d, inf_adj, 1.5 * (3 * near[-1][0] + 80))  # lo que ya se alcanza por la misma ciclorruta
+        for dd, t in near:
+            if t in own and own[t][0] <= 1.5 * (3 * dd + 80):
+                continue
+            tx, ty = xy[t][0] - xy[d][0], xy[t][1] - xy[d][1]
+            tl = math.hypot(tx, ty) or 1.0
+            if dd > 15 and (dx * tx + dy * ty) / (dl * tl) < 0.2:
+                continue  # se devuelve: no es la continuación
+            n = t
+            while n != d:
+                _, k, n = found[n]
+                if edges[k][3] == RT_WALK:
+                    promoted.add(k)
+            break
+    out = [(e[0], e[1], e[2], RT_CYCLEWAY, BI_SEGREGATED, e[5] & ~FL_ANDEN) + e[6:] if i in promoted else e
+           for i, e in enumerate(edges)]
+    return out, promoted
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", default=os.path.join(HERE, ".cache"))
@@ -612,7 +681,7 @@ def main():
                     nid = find_endpoint(x, y)
                     if nid is None and kind == "atajo":
                         # El atajo empieza o termina sobre una vía: se inserta un nodo en ella
-                        idx, d = grid.nearest(x, y, 25.0, mask=not_anden)
+                        idx, d = grid.nearest(x, y, 120.0, mask=not_anden)
                         if len(idx):
                             s = int(idx[0])
                             u = ((x - X1[s]) * (X2[s] - X1[s]) + (y - Y1[s]) * (Y2[s] - Y1[s])) / max(seg_len[s] ** 2, 1e-9)
@@ -781,6 +850,8 @@ def main():
     comp = collections.Counter(find(e[0]) for e in edges)
     main_root = comp.most_common(1)[0][0]
     edges = [e for e in edges if find(e[0]) == main_root]
+    edges, crossings = join_bike_gaps(edges, coords)
+    print(f"   {len(crossings)} cebras y andenes cortos unen ciclorrutas que se cortaban en un cruce", flush=True)
 
     # ---- Semáforos ------------------------------------------------------------------
     # Cada tramo guarda: bit 0 = hay semáforo al llegar a v (sentido u->v), bit 1 = al llegar a u
@@ -848,22 +919,71 @@ def main():
         return False
 
     split_sig = {v for v in split_sig if not near_flagged(*proj(*coords[v]), SIG_MID)}
+    # Cebras de una intersección con semáforo: quien se baja al andén y cruza por ellas también espera. Sin esto,
+    # a la ruta le salía "más barato" rodear cada esquina por el andén que seguir derecho por la ciclorruta.
+    on_walk, on_road = set(), set()
+    for e in edges:
+        (on_walk if e[3] == RT_WALK else on_road).update(e[:2])
+    for i in crossings:
+        on_walk.update(edges[i][:2])
+    cross_cl = {}
+    for v in on_walk & on_road:
+        if v in flagged or v in split_sig:
+            continue
+        x, y = proj(*coords[v])
+        cx, cy = int(x // SIG_CLUSTER), int(y // SIG_CLUSTER)
+        near = [(math.hypot(px - x, py - y), q) for i in (cx - 1, cx, cx + 1) for j in (cy - 1, cy, cy + 1)
+                for (q, px, py) in fl_cells.get((i, j), ())]
+        near = [t for t in near if t[0] <= SIG_CROSS]
+        if near:
+            cross_cl[v] = cl_find(min(near)[1])
+
+    # Los nodos del separador, entre las dos calzadas de una misma intersección, son parte de ella: si no, la
+    # ciclorruta que cruza una avenida doble contaba dos semáforos y la calzada solo uno.
+    road_adj = collections.defaultdict(list)
+    for i, e in enumerate(edges):
+        if e[3] != RT_WALK:
+            road_adj[e[0]].append((e[1], e[2]))
+            road_adj[e[1]].append((e[0], e[2]))
+    inner = {}
+    for f in flagged:
+        dist, heap = {f: (0.0, None)}, [(0.0, f)]
+        while heap:
+            d, n = heapq.heappop(heap)
+            if d > dist[n][0]:
+                continue
+            if n in flagged and n != f:
+                if cl_find(n) == cl_find(f):
+                    q = dist[n][1]
+                    while q != f:
+                        inner[q] = cl_find(f)
+                        q = dist[q][1]
+                continue
+            for (m, L) in road_adj[n]:
+                if d + L <= 45.0 and (m not in dist or d + L < dist[m][0]):
+                    dist[m] = (d + L, n)
+                    heapq.heappush(heap, (d + L, m))
+
+    # El semáforo se cuenta una vez: al entrar a la zona de la intersección (esquinas, separador y cebras)
+    def sig_zone(n):
+        return cl_find(n) if n in flagged else inner.get(n) or cross_cl.get(n)
+
     esg_list = []
     n_mid = len(split_sig)
     for e in edges:
         u, v = e[0], e[1]
-        same = u in flagged and v in flagged and cl_find(u) == cl_find(v)
+        zu, zv = sig_zone(u), sig_zone(v)
         b = 0
-        if (v in flagged and not same) or v in split_sig:
+        if (zv is not None and zv != zu) or v in split_sig:
             b |= 1
-        if (u in flagged and not same) or u in split_sig:
+        if (zu is not None and zu != zv) or u in split_sig:
             b |= 2
         mid = sum(1 for n in e[9] if not near_flagged(*proj(*coords[n]), SIG_MID))
         n_mid += mid
         b |= min(3, mid) << 2
         esg_list.append(b)
     n_sig_clusters = len({cl_find(v) for v in flagged})
-    print(f"   Semáforos: {n_sig_clusters} intersecciones, {n_mid} a mitad de cuadra", flush=True)
+    print(f"   Semáforos: {n_sig_clusters} intersecciones, {n_mid} a mitad de cuadra, {len(cross_cl)} cebras", flush=True)
 
     # Ordenar nodos espacialmente (mejor compresión y localidad)
     vids = sorted({e[0] for e in edges} | {e[1] for e in edges},

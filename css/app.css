@@ -64,7 +64,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #fabs { position: fixed; right: 12px; bottom: calc(var(--sheet-h, 0px) + 36px + var(--safe-bottom)); z-index: 4; display: flex; flex-direction: column; gap: 10px; transition: bottom .2s; }
 .fab { width: 48px; height: 48px; border-radius: 50%; background: var(--bg); box-shadow: var(--shadow); display: grid; place-items: center; color: var(--ink); }
 .fab.active { color: var(--blue); }
-#fabs.crowded #layersBtn, #fabs.crowded #savedBtn { display: none; }
+#fabs.crowded #layersBtn, #fabs.crowded #savedBtn, #fabs.crowded #servBtn { display: none; }
 
 .popover { position: fixed; z-index: 8; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); padding: 8px; display: flex; flex-direction: column; min-width: 240px; max-width: calc(100vw - 24px); }
 .popover label { display: flex; gap: 10px; align-items: center; padding: 10px 8px; font-size: 15px; border-radius: 8px; }
@@ -72,7 +72,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .popover input { width: 18px; height: 18px; accent-color: var(--green); }
 .pop-title { margin: 6px 8px 4px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
 .popover .pop-title + .seg { margin-top: 2px; }
-#layersMenu { right: 70px; bottom: calc(var(--sheet-h, 0px) + 96px + var(--safe-bottom)); }
+#layersMenu { right: 70px; bottom: calc(var(--sheet-h, 0px) + 36px + var(--safe-bottom)); max-width: calc(100vw - 82px); max-height: calc(100dvh - var(--sheet-h, 0px) - 60px - var(--safe-bottom) - var(--safe-top)); overflow-y: auto; }
 #cvMenu, #planMenu { left: 12px; top: calc(128px + var(--safe-top)); }
 .opt { text-align: left; padding: 11px 8px; border-radius: 8px; font-size: 15px; }
 .opt:active { background: var(--bg-2); }
@@ -136,6 +136,15 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .route-card.flow.selected { border-color: #d97706; background: #fffbeb; }
 .route-card.flow.selected .rc-name { color: #92400e; }
 .flow .rc-badge { background: #fef3c7; color: #92400e; }
+/* Más Ciclovía: a todo el ancho, encima de las otras */
+.route-card.cvr { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; }
+.cvr .rc-time { grid-column: 2; grid-row: 1; margin: 0; }
+.cvr .rc-dep { text-align: right; }
+.cvr .bar { grid-column: 1 / -1; }
+.cvr .rc-badge { grid-column: 2; grid-row: 2; margin-top: 2px !important; background: #f3e8ff; color: #6b21a8; }
+.route-card.cvr.selected { border-color: #7e22ce; background: #faf5ff; }
+.route-card.cvr.selected .rc-name, .ready-card.cvr .rc-name { color: #6b21a8; }
+.ready-card.cvr { border-color: #7e22ce; background: #faf5ff; }
 .rc-name, .rc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-head { font-size: 13px; color: var(--ink-2); margin: -4px 4px 8px; }
 .details { font-size: 13px; color: var(--ink-2); margin: 8px 2px 0; }
@@ -151,7 +160,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); margin: 8px 2px 10px; }
 .legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; background: var(--c); }
 .legend i.dash { height: 0; border-radius: 0; background: none; border-top: 4px dashed var(--c); }
-.sheet-actions { display: flex; gap: 10px; position: sticky; bottom: 0; background: var(--bg); padding-top: 6px; }
+.sheet-actions { display: flex; gap: 10px; position: sticky; bottom: calc(-14px - var(--safe-bottom)); background: var(--bg); padding: 6px 0 calc(14px + var(--safe-bottom)); margin-bottom: calc(-14px - var(--safe-bottom)); }
 .sheet-actions .btn-secondary { flex: 0 0 auto; padding: 0 14px; }
 
 /* ---------- Formularios y listas de la hoja ---------- */
@@ -193,7 +202,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 /* ---------- Modificar la ruta ---------- */
 .edit-bar { background: #1e3a8a; }
 .edit-bar .draw-hint b { font-weight: 800; }
-.bar-link { display: block; margin-top: 8px; padding: 2px 0; color: #fff; font-weight: 700; font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; opacity: .95; }
+.bar-btn { display: block; width: 100%; margin-top: 8px; padding: 9px 12px; border-radius: 999px; background: #fff; color: #1e3a8a; font-weight: 700; font-size: 14px; text-align: center; }
 .edit-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .edit-route { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: left; padding: 9px 12px; border: 2px dashed #93c5fd; border-radius: 14px; background: #eff6ff; color: #1e3a8a; }
 .edit-route:active { background: #dbeafe; }
@@ -304,7 +313,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .nav-stats span { font-size: 12px; color: var(--ink-2); }
 .nav-actions { display: flex; gap: 10px; margin-top: 10px; justify-content: space-between; }
 .nav-actions .btn-danger { flex: 1; }
-#voiceBtn { background: var(--bg-2); width: 48px; height: 48px; }
+#voiceBtn, #navServBtn { background: var(--bg-2); width: 48px; height: 48px; }
 
 /* ---------- Cargando / avisos ---------- */
 .loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; overflow: auto; padding: var(--safe-top) 0 calc(28px + var(--safe-bottom)); background: rgba(255, 255, 255, .92); }
@@ -379,3 +388,24 @@ dialog p.firma { justify-content: flex-start; margin-top: 14px; }
 .ev-tramos summary { font-weight: 600; padding: 6px 0; cursor: pointer; }
 .ev-tramos ul { margin: 4px 0 8px; padding-left: 18px; }
 .ev-src { margin: 0; } .ev-src a { color: #c00024; }
+
+/* Talleres, mecánicos de la calle y cicloparqueaderos */
+.fab-taller, #navServBtn { color: #c2410c; }
+.chip-taller { color: #9a3412 !important; }
+.sv-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #c2410c; flex: none; }
+.sv-dot.mecanico { background: #facc15; border: 1.5px solid #1f2937; }
+.sv-dot.p { width: 16px; height: 16px; border-radius: 4px; background: #0369a1; color: #fff; font: 800 11px/16px system-ui, sans-serif; text-align: center; }
+.sv-kind { font-weight: 700; font-size: 13px; color: var(--ink-2); }
+.sv-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; line-height: 1.35; }
+.sv-links { display: flex; flex-wrap: wrap; gap: 0 12px; margin: -4px 0; }
+.sv-links .link.danger { color: #c81e1e; }
+.sv-src { margin: 0; }
+.sv-report { width: 100%; }
+.sv-note { display: block; width: 100%; margin: 8px 0 0; padding: 8px 12px; border-radius: 12px; background: #e0f2fe; color: #075985; font-weight: 600; font-size: 14px; text-align: left; }
+.sv-dup { padding: 8px 12px; border-radius: 12px; background: #fef3c7; font-size: 14px; }
+.link.inline { padding: 0 2px; text-decoration: underline; }
+.navigating .sheet { z-index: 8; }
+.sv-form { gap: 8px; }
+.sv-only-rep { display: flex; flex-direction: column; gap: 8px; }
+.sv-form .seg button { padding: 7px 11px; font-size: 13.5px; }
+.sv-form .form-label { margin-bottom: -2px; }

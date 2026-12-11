@@ -25,6 +25,7 @@ export async function initCloud(config, h) {
     if (!u) { hooks.onState(''); return; }
     hooks.onState('Sincronizando…');
     await syncNow();
+    hooks.onUser?.();
   });
   // Al volver a la app se traen los cambios hechos en otro celular
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current) syncNow(); });
@@ -101,13 +102,41 @@ async function syncNow() {
   }
 }
 
+// ---------------------------------------------------------------- reportes de mecánicos
+// Colección reportes/{id}: la lee todo el mundo; publica, corrige o confirma quien entró con su cuenta.
+// `cambio` es la hora del servidor: cada celular pide solo lo que cambió desde la última vez.
+const REP = (id) => fb.F.doc(fb.db, 'reportes', id);
+const repData = (r) => ({ tipo: r.tipo, lon: r.lon, lat: r.lat, nombre: (r.nombre || '').slice(0, 60), serv: r.serv || [], dias: r.dias || [], horas: r.horas || [] });
+
+export async function loadReports(since) {
+  const { F, db } = fb;
+  const q = F.query(F.collection(db, 'reportes'), F.where('cambio', '>', F.Timestamp.fromMillis(since || 0)), F.orderBy('cambio'), F.limit(3000));
+  return (await F.getDocs(q)).docs.map((s) => {
+    const d = s.data();
+    return { id: s.id, ...repData(d), si: d.si, no: d.no, borrado: d.borrado, cambio: d.cambio?.toMillis() || 0, visto: d.visto?.toMillis() || 0 };
+  });
+}
+export async function publishReport(r) {
+  const now = fb.F.serverTimestamp(), snap = await fb.F.getDoc(REP(r.id));
+  if (snap.exists()) await fb.F.updateDoc(REP(r.id), { ...repData(r), borrado: false, cambio: now });
+  else await fb.F.setDoc(REP(r.id), { ...repData(r), uid: current.uid, si: 0, no: 0, borrado: false, creado: now, visto: now, cambio: now });
+}
+export async function removeReport(id) { await fb.F.updateDoc(REP(id), { borrado: true, cambio: fb.F.serverTimestamp() }); }
+// "Sigue ahí" / "ya no está": un voto por persona y reporte (lo garantizan las reglas)
+export async function voteReport(id, yes) {
+  const { F, db } = fb, now = F.serverTimestamp(), b = F.writeBatch(db);
+  b.set(F.doc(db, 'reportes', id, 'votos', current.uid), { v: yes ? 1 : -1, t: now });
+  b.update(REP(id), yes ? { si: F.increment(1), visto: now, cambio: now } : { no: F.increment(1), cambio: now });
+  await b.commit();
+}
+
 // ---------------------------------------------------------------- mezcla
 const stamp = (x) => x?.updated || x?.created || '';
 function clean(d) {
   const cut = new Date(Date.now() - DELETED_DAYS * 864e5).toISOString();
   const deleted = {};
   for (const [id, t] of Object.entries(d.deleted || {})) if (t > cut) deleted[id] = t;
-  return { favs: d.favs || [], trips: d.trips || [], atajos: d.atajos || [], deleted };
+  return { favs: d.favs || [], trips: d.trips || [], atajos: d.atajos || [], reportes: d.reportes || [], deleted };
 }
 export function merge(a, b) {
   a = clean(a); b = clean(b);
@@ -127,5 +156,5 @@ export function merge(a, b) {
     la.forEach(pick); lb.forEach(pick);
     return out;
   };
-  return { favs: list(a.favs, b.favs), trips: list(a.trips, b.trips), atajos: list(a.atajos, b.atajos), deleted };
+  return { favs: list(a.favs, b.favs), trips: list(a.trips, b.trips), atajos: list(a.atajos, b.atajos), reportes: list(a.reportes, b.reportes), deleted };
 }
