@@ -5,6 +5,7 @@ import { cicloviaStatus, nextCicloviaDate, isCicloviaDay, addDays, DIAS, MESES, 
 import { Navigator, speak, fmtDist, fmtTime, cumulative } from './nav.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import * as SV from './servicios.js';
+import * as CM from './comunidad.js';
 
 const REPO = 'NicoSote063/ciclobogota'; // repositorio donde se proponen los atajos
 const MAX_STOPS = 5;
@@ -51,6 +52,8 @@ const S = {
   step: 'base', sheetMin: false, lastSaved: null, returnDraft: null,
   // Cuenta (Firebase): elementos borrados (id -> fecha) para que el borrado llegue a los otros celulares
   deleted: store.get('cb.deleted', {}), syncedAt: null,
+  // Perfil (alias) y zonas privadas alrededor de los sitios, que no se comparten (js/comunidad.js)
+  perfil: store.get('cb.perfil', {}), zonas: store.get('cb.zonas', []),
 };
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 let cloud = null; // módulo js/cloud.js cuando hay cuenta configurada
@@ -59,6 +62,8 @@ const saveFavs = synced(() => store.set('cb.favs', S.favs));
 const saveTrips = synced(() => store.set('cb.trips', S.trips));
 const saveShortcuts = synced(() => store.set('cb.atajos', S.shortcuts));
 const saveReports = synced(() => store.set('cb.reportes', S.reports));
+const savePerfil = synced(() => store.set('cb.perfil', S.perfil));
+const saveZonas = synced(() => store.set('cb.zonas', S.zonas));
 const nowIso = () => new Date().toISOString();
 
 // ------------------------------------------------------------------ Mapa
@@ -82,7 +87,7 @@ map.on('error', () => {
   if (!styleLoaded && !usedFallback) { usedFallback = true; map.setStyle(FALLBACK_STYLE); }
 });
 const empty = { type: 'FeatureCollection', features: [] };
-const geo = { bikenet: empty, ciclovia: empty, route: empty, routeAlt: empty, signals: empty, draft: empty, vias: empty, event: empty, parq: empty, talleres: empty };
+const geo = { bikenet: empty, ciclovia: empty, route: empty, routeAlt: empty, signals: empty, draft: empty, vias: empty, event: empty, parq: empty, talleres: empty, comAtajos: empty, compartir: empty };
 const lineW = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 16, b];
 // Colores de la red existente: verde, el color de la app. La ruta usa otros (azules, CAT en graph.js).
 const NET = {
@@ -155,6 +160,7 @@ map.on('style.load', () => {
   net('net-bicicarril', 'bicicarril', { 'line-width': thinW, 'line-dasharray': [2, 1.6] });
   net('net-ciclorruta', 'ciclorruta', { 'line-width': bikeW });
   net('net-atajo', 'atajo', { 'line-width': bikeW, 'line-color': NET.atajo, 'line-dasharray': [0, 1.8] }, { minzoom: 12 });
+  CM.addLayers(firstSymbol); // atajos de otros ciclistas, sin confirmar
   // Un solo sentido: flechas en la dirección permitida (las coordenadas ya vienen en ese sentido)
   if (!map.hasImage('cb-arrow')) map.addImage('cb-arrow', arrowImage(), { pixelRatio: 2 });
   map.addLayer({ id: 'net-oneway', type: 'symbol', source: 'bikenet', minzoom: 14, filter: ['==', ['get', 'ow'], 1],
@@ -178,6 +184,9 @@ map.on('style.load', () => {
   map.addLayer({ id: 'route-alt', type: 'line', source: 'routeAlt', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#9aa4b2', 'line-width': lineW(3, 7) } });
   map.addLayer({ id: 'route-alt-hit', type: 'line', source: 'routeAlt', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 24 } });
+  // Lo que se compartiría de la ruta que se está guardando
+  map.addLayer({ id: 'compartir', type: 'line', source: 'compartir', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#f59e0b', 'line-opacity': 0.75, 'line-width': lineW(14, 26) } });
   // Sombra suave + borde blanco: la ruta se ve encima de la red, no como parte de ella
   map.addLayer({ id: 'route-shadow', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#111827', 'line-opacity': 0.25, 'line-blur': 2, 'line-width': lineW(10, 18) } });
@@ -271,6 +280,7 @@ function showSheet(html, view = '') {
   sh.classList.toggle('min', view === 'route' && S.sheetMin);
   sh.classList.remove('hidden');
   sh.scrollTop = 0;
+  CM.sheetChanged();
   updateChrome();
   requestAnimationFrame(setSheetHeight);
 }
@@ -282,7 +292,7 @@ function setSheetMin(min) {
   sh.scrollTop = 0;
   requestAnimationFrame(setSheetHeight);
 }
-function hideSheet() { $('sheet').classList.add('hidden'); updateChrome(); setSheetHeight(); }
+function hideSheet() { $('sheet').classList.add('hidden'); setGeo('compartir', empty); updateChrome(); setSheetHeight(); }
 // Después de cerrar una hoja: si hay ruta, vuelve la de la ruta
 function restoreSheet() { if (S.routes && !S.nav) renderRouteSheet(); }
 function mapPadding() {
@@ -464,6 +474,7 @@ function applyLayerVisibility() {
   // Mientras se modifica la ruta, los semáforos se ocultan para ver bien la línea que se arrastra
   map.setLayoutProperty('signals', 'visibility', $('lyrSig').checked && !S.edit ? 'visible' : 'none');
   SV.updateVisibility();
+  CM.updateVisibility();
 }
 // setPlan(null) = salir ya; setPlan(fecha) = salir a esa hora; setPlan(fecha, true, 'arrive') = llegar a esa hora
 function setPlan(d, recompute = true, mode = 'depart') {
@@ -516,15 +527,15 @@ function resetTrip() {
   if (S.edit) endEdit(false);
   clearVias();
   S.step = 'base'; S.lastSaved = null; S.returnDraft = null; S.sheetMin = false;
-  if (S.selected === 'ciclovia') S.selected = 'segura';
+  if (S.selected === 'ciclovia' || S.selected === 'ciclistas') S.selected = 'segura';
   S.autoSel = true;
   S.to = null; S.from = null; S.stops = [];
   updateMarkers(); clearRoutes(); hideSheet();
 }
 
 // ------------------------------------------------------------------ Rutas
-const PNAME = { segura: 'segura', rapida: 'rápida', fluida: 'fluida', ciclovia: 'Ciclovía' };
-const PCLASS = { segura: '', rapida: 'fast', fluida: 'flow', custom: 'custom', ciclovia: 'cvr' };
+const PNAME = { segura: 'segura', rapida: 'rápida', fluida: 'fluida', ciclovia: 'Ciclovía', ciclistas: 'usada por ciclistas' };
+const PCLASS = { segura: '', rapida: 'fast', fluida: 'flow', custom: 'custom', ciclovia: 'cvr', ciclistas: 'com' };
 const cvMeters = (r) => r?.byCat.ciclovia || 0; // metros de la ruta que van por la Ciclovía o por un evento
 function clearRoutes() {
   S.routes = null;
@@ -599,7 +610,7 @@ const originLL = () => (S.from ? llOf(S.from) : S.me?.ll);
 const routePoints = () => { const o = originLL(); return o && S.to ? [o, ...S.stops.map(llOf), llOf(S.to)] : null; };
 const hasVias = (v = S.vias) => v.some((a) => a?.length);
 // 'custom' (Tu ruta) se calcula con el perfil de la ruta recomendada que se modificó
-const profileOf = (key) => (key === 'custom' ? S.customBase || 'segura' : key);
+const profileOf = (key) => (key === 'custom' ? S.customBase || 'segura' : key === 'ciclistas' ? 'segura' : key);
 // Puntos intermedios en orden: los puntos de paso de cada tramo y luego su parada
 function wpList(vias = S.vias) {
   const out = [];
@@ -636,7 +647,8 @@ function computeRoutes(fit) {
   setTimeout(() => {
     S.busy = false;
     const t0 = performance.now();
-    const R = {};
+    const R = {}, wantCom = S.selected === 'ciclistas'; // estaba escogida la de otros ciclistas
+
     const stopsOnly = wpList([]);
     for (const k of PROFILE_KEYS) R[k] = planRoute(stopsOnly, k);
     const any = R.segura || R.rapida || R.fluida;
@@ -675,7 +687,34 @@ function computeRoutes(fit) {
     if (S.edit) updateEditUI(); else renderRouteSheet();
     renderCvChip();
     if (fit) fitRoutes();
+    if (!S.stops.length && !hasVias()) setTimeout(() => suggestCom(R, wantCom), 60);
   }, 30);
+}
+// Si otro ciclista compartió un recorrido que sirve para este viaje, se agrega a las opciones (js/comunidad.js)
+function suggestCom(R, want) {
+  const o = originLL();
+  if (S.routes !== R || S.nav || (S.edit && !want) || S.draw || drag || !o || !S.to) return;
+  const sg = CM.suggest(o, llOf(S.to), R, (vias) => planRoute(vias.map((ll, j) => ({ kind: 'via', leg: 0, j, ll })), 'segura'));
+  if (!sg) return;
+  if (sg.same) R.com = { key: sg.same, n: sg.com.n }; // la recomendada ya va por ahí
+  else {
+    R.ciclistas = sg.route;
+    R.groups = sg.top ? [{ key: 'ciclistas', members: ['ciclistas'] }, ...R.groups] : [...R.groups, { key: 'ciclistas', members: ['ciclistas'] }];
+    if (want || (sg.top && S.autoSel && S.selected !== 'ciclovia')) S.selected = 'ciclistas';
+    drawRoutes();
+  }
+  if (S.edit) updateEditUI();
+  else if (!$('sheet').classList.contains('hidden') && $('sheet').dataset.view === 'route') { const y = $('sheet').scrollTop; renderRouteSheet(); $('sheet').scrollTop = y; }
+}
+function dropCom() {
+  const R = S.routes;
+  if (!R?.ciclistas) return;
+  delete R.ciclistas;
+  R.groups = R.groups.filter((g) => g.key !== 'ciclistas');
+  if (S.selected === 'ciclistas') S.selected = R.groups[0].key;
+  S.step = 'base';
+  drawRoutes();
+  renderRouteSheet();
 }
 
 // Calcula una ruta para la hora planeada y le pone hora de salida y de llegada.
@@ -718,6 +757,7 @@ function evNames(r) {
 }
 function groupTitle(g, n) {
   if (g.key === 'custom') return '✋ Tu ruta';
+  if (g.key === 'ciclistas') return CM.comTitle(S.routes.ciclistas);
   if (S.routes?.custom) return 'Recomendada';
   if (g.key === 'ciclovia') return '🚴 Más Ciclovía';
   if (n === 1) return 'Ruta recomendada · segura, rápida y fluida';
@@ -736,6 +776,7 @@ function cardHtml(g, n) {
     <div class="rc-meta">${fmtDist(r.length)}${g.key === 'ciclovia' ? ` · ${fmtDist(cvMeters(r))} por Ciclovía` : ''} · <span title="Semáforos">${sigText(r.signals)}</span></div>
     ${barHtml(r)}
     <div class="rc-badge">${g.key === 'ciclovia' ? 'Recomendada' : `${pct}% protegida`}</div>
+    ${S.routes.com?.key === g.key ? '<div class="rc-com">👥 Otros van por aquí</div>' : ''}
   </button>`;
 }
 function detailsHtml(r) {
@@ -749,6 +790,7 @@ function detailsHtml(r) {
     const q = PROFILE_KEYS.map((k) => S.routes[k]).reduce((a, b) => (b.time < a.time ? b : a));
     if (q !== r && r.time - q.time > 60) parts.push(`${diffText(r, q)} frente a la más rápida`);
   }
+  if (r === S.routes.ciclistas) parts.push(`${diffText(r, S.routes.segura)} frente a la más segura`);
   if (r === S.routes.custom) parts.push(`${diffText(r, S.routes[S.customBase])} frente a la recomendada`);
   return parts.join(' · ');
 }
@@ -761,6 +803,7 @@ function diffText(a, b) {
 }
 function notesHtml(r) {
   const out = [];
+  if (r === S.routes.ciclistas) out.push(CM.comNote(r));
   const cvs = cvNames(r);
   if (cvs.length) out.push(`<div class="good">● Usa la Ciclovía: ${esc(cvs.join(', '))}</div>`);
   const evs = evNames(r);
@@ -872,7 +915,7 @@ function renderBaseSheet() {
   S.step = 'base';
   const R = S.routes, sel = R[S.selected], n = R.groups.length;
   const sub = [S.stops.length ? `Con ${S.stops.length} parada${S.stops.length > 1 ? 's' : ''}` : '', cvLine(sel)].filter(Boolean).join(' · ');
-  const small = n - (R.groups[0].key === 'ciclovia' ? 1 : 0); // la de Ciclovía ocupa todo el ancho, arriba
+  const small = R.groups.filter((g) => g.key !== 'ciclovia' && g.key !== 'ciclistas').length; // la de Ciclovía y la de otros ciclistas ocupan todo el ancho
   const cards = `<div class="cards ${n === 1 ? 'one' : small === 3 ? 'c3' : small === 1 && n > 1 ? 'one' : ''}">${R.groups.map((g) => cardHtml(g, n)).join('')}</div>`;
   showSheet(`${stepsHtml('base')}${routeHead()}${summaryHtml(sel)}
     <div class="more">${sub ? `<div class="sub-head">${sub}</div>` : ''}${cards}<div class="details">${detailsHtml(sel)}</div>${issueNote(sel)}</div>
@@ -887,14 +930,14 @@ function renderReadySheet() {
   S.step = 'ready';
   const R = S.routes, sel = R[S.selected];
   const g = R.groups.find((x) => x.key === S.selected) || { key: S.selected, members: [S.selected] };
-  const title = S.selected === 'custom' ? '✋ Tu ruta' : S.selected === 'ciclovia' ? '🚴 Más Ciclovía' : g.members.length === 3 || R.groups.length === 1 ? 'Ruta recomendada' : 'Más ' + PNAME[g.key];
+  const title = S.selected === 'custom' ? '✋ Tu ruta' : S.selected === 'ciclistas' ? CM.comTitle(sel) : S.selected === 'ciclovia' ? '🚴 Más Ciclovía' : g.members.length === 3 || R.groups.length === 1 ? 'Ruta recomendada' : 'Más ' + PNAME[g.key];
   const pct = Math.round(sel.safePct * 100);
   const saved = S.lastSaved ? `<div class="saved-note">✓ Guardada como «${esc(S.lastSaved.name)}»
       <small>¿Vuelves por otras calles? Toca <b>↩ Regreso</b> y arma la ruta de vuelta.</small></div>` : '';
   showSheet(`${stepsHtml('ready')}${routeHead()}${summaryHtml(sel)}
     <div class="more">${saved}
       <div class="ready-card ${PCLASS[S.selected] || ''}"><div class="rc-name">${title}</div>
-        <div class="rc-row"><span class="rc-time">${fmtTime(sel.time)}</span><span class="rc-meta">${fmtDist(sel.length)} · ${sigText(sel.signals)} · <b>${pct}% protegida</b></span></div>${barHtml(sel)}</div>
+        <div class="rc-row"><span class="rc-time">${fmtTime(sel.time)}</span><span class="rc-meta">${fmtDist(sel.length)} · ${sigText(sel.signals)} · <b>${pct}% protegida</b></span></div>${barHtml(sel)}${S.routes.com?.key === S.selected ? `<div class="rc-com">👥 Otros ciclistas van por aquí</div>` : ''}</div>
       <div class="details">${cvLine(sel)} · ${detailsHtml(sel)}</div>
       <div class="notes">${notesHtml(sel)}</div>${SV.parkingNote()}
       <details class="legend-box"><summary>¿Qué significan los colores?</summary><div class="legend">${legendHtml(sel)}</div>
@@ -1032,8 +1075,10 @@ function showSaveTripSheet() {
     <div class="form-label">Hora (opcional)</div>
     <div class="time-row"><div class="seg" id="tripMode"><button data-tmode="depart">Salir a las</button><button data-tmode="arrive">Llegar a las</button></div>
       <input type="time" id="tripTime" step="300" value="${when.time}" aria-label="Hora"></div>
+    ${CM.shareRow()}
     <div class="row"><button class="btn-primary" data-act="tripsave">Guardar</button><button class="btn-secondary" data-act="back">Cancelar</button></div></div>`);
   syncTripForm();
+  CM.preview();
 }
 function syncTripForm() {
   const w = tripDraft.when;
@@ -1058,13 +1103,16 @@ function saveTripFromSheet() {
   const strip = (p) => p && { lon: p.lon, lat: p.lat, label: p.label, sub: p.sub, favId: p.favId };
   const trip = { id: uid(), name, from: strip(S.from), stops: S.stops.map(strip), to: strip(S.to), profile: profileOf(S.selected), cvMode: S.cvMode, when, created: nowIso() };
   if (S.selected === 'custom' && hasVias()) trip.vias = cloneVias(S.vias); // con los cambios hechos a mano
+  if (S.selected === 'ciclistas') trip.vias = cloneVias([S.routes.ciclistas.vias]);
+  const shared = CM.onSave(trip); // deja listo lo que se puede compartir
   // Sin partida elegida se sale desde el GPS; para el regreso se guarda de dónde se salió
   trip.originLL = originLL() ? round6(originLL()) : null;
   S.trips.unshift(trip);
   saveTrips();
   S.lastSaved = trip;
   S.returnDraft = null;
-  toast('Ruta guardada en Guardados');
+  toast(shared ? 'Ruta guardada y compartida, sin tu salida ni tu llegada' : 'Ruta guardada en Guardados', shared ? 4000 : undefined);
+  if (shared) CM.flush();
   S.step = 'ready';
   renderRouteSheet();
 }
@@ -1109,13 +1157,13 @@ function showSavedSheet() {
       <button class="mini" data-act="editfav" data-id="${f.id}" aria-label="Editar">✎</button><button class="mini danger" data-act="delfav" data-id="${f.id}" aria-label="Eliminar">🗑</button></li>`).join('')}</ul>`
     : '<p class="empty">Toca un punto del mapa o busca una dirección y elige <b>☆ Guardar lugar</b> (Casa, Trabajo, la novia…).</p>';
   const trips = S.trips.length ? `<ul class="list">${S.trips.map((t) => `<li><button class="main" data-act="opentrip" data-id="${t.id}"><span class="ico">${t.when?.type === 'cv' ? '🟣' : '🗺️'}</span>
-      <span class="txt"><div class="t">${esc(t.name)}</div><div class="s">${esc(whenLabel(t.when))}${t.stops?.length ? ` · ${t.stops.length} parada${t.stops.length > 1 ? 's' : ''}` : ''}${t.vias && hasVias(t.vias) ? ' · modificada' : ''}</div></span></button>
+      <span class="txt"><div class="t">${esc(t.name)}</div><div class="s">${esc(whenLabel(t.when))}${t.stops?.length ? ` · ${t.stops.length} parada${t.stops.length > 1 ? 's' : ''}` : ''}${t.vias && hasVias(t.vias) ? ' · modificada' : ''}${t.comp?.pub || t.comp?.pend ? ' · 👥 compartida' : ''}</div></span></button>
       <button class="mini danger" data-act="deltrip" data-id="${t.id}" aria-label="Eliminar">🗑</button></li>`).join('')}</ul>`
     : '<p class="empty">Planea una ruta (por ejemplo la del domingo con Ciclovía) y toca <b>Guardar ruta</b>.</p>';
   const failed = new Set(S.scFailed || []);
   const scs = S.shortcuts.length ? `<ul class="list">${S.shortcuts.map((s) => `<li><button class="main" data-act="showsc" data-id="${s.id}"><span class="ico">✏️</span>
-      <span class="txt"><div class="t">${esc(s.name)}</div><div class="s">${fmtDist(polyLen(s.coords))}${failed.has(s.id) ? ' · ⚠ no se pudo unir a una vía' : s.shared ? ' · propuesto' : ''}</div></span></button>
-      <button class="mini" data-act="sharesc" data-id="${s.id}">Compartir</button><button class="mini danger" data-act="delsc" data-id="${s.id}" aria-label="Eliminar">🗑</button></li>`).join('')}</ul>`
+      <span class="txt"><div class="t">${esc(s.name)}</div><div class="s">${fmtDist(polyLen(s.coords))}${failed.has(s.id) ? ' · ⚠ no se pudo unir a una vía' : CM.scState(s) ? ' · ' + esc(CM.scState(s)) : s.shared ? ' · propuesto' : ''}</div></span></button>
+      <button class="mini" data-act="sharesc" data-id="${s.id}">${CM.scState(s) ? 'Compartir' : 'Publicar'}</button><button class="mini danger" data-act="delsc" data-id="${s.id}" aria-label="Eliminar">🗑</button></li>`).join('')}</ul>`
     : '<p class="empty">¿Conoces un cruce por un parque o andén que conecta dos ciclorrutas? Dibújalo y tus rutas lo usarán.</p>';
   showSheet(`<div class="sheet-head"><h3>Guardados</h3></div>${cloudHtml()}
     <h4>Lugares favoritos</h4>${favs}
@@ -1125,21 +1173,23 @@ function showSavedSheet() {
 }
 // Cuenta con Google: los lugares, rutas y atajos quedan en la nube y llegan a los otros celulares
 const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+const googleBtn = (act, id, label) => `<button class="btn-secondary google" data-act="${act}" data-id="${esc(id)}">${G_ICON}${label}</button>`;
 function cloudHtml() {
   if (!FIREBASE_CONFIG) return '';
   const u = cloud?.user();
   if (!cloud) return `<div class="cloud"><div class="txt"><b>Tu cuenta</b><small>${esc(S.syncState || 'Conectando…')}</small></div></div>`;
-  if (!u) return `<div class="cloud"><div class="txt"><b>Tus rutas en todos tus celulares</b><small>Entra con tu cuenta de Google y tus lugares, rutas y atajos quedan guardados.</small></div>
+  if (!u) return `<div class="cloud"><div class="txt"><b>Tus rutas en todos tus celulares</b><small>Entra con Google para guardar tus lugares y rutas, y para publicar o confirmar atajos, talleres y recorridos.</small></div>
     <button class="btn-secondary google" data-act="signin">${G_ICON}Entrar con Google</button></div>`;
-  return `<div class="cloud on"><div class="txt"><b>${esc(u.displayName || 'Tu cuenta')}</b><small>${esc(S.syncState || 'Guardado en tu cuenta')}</small></div>
-    <button class="mini" data-act="signout">Salir</button></div>`;
+  return `<div class="cloud on"><div class="txt"><b>${esc(u.displayName || u.providerData?.[0]?.displayName || 'Tu cuenta')}</b><small>${esc(S.syncState || 'Guardado en tu cuenta')}</small></div>
+    <button class="mini" data-act="cmperfil">Mi perfil</button></div>`;
 }
 const savedOpen = () => !$('sheet').classList.contains('hidden') && $('sheet').dataset.view === 'saved';
-function cloudLocal() { return { favs: S.favs, trips: S.trips, atajos: S.shortcuts, reportes: S.reports, deleted: S.deleted }; }
+function cloudLocal() { return { favs: S.favs, trips: S.trips, atajos: S.shortcuts, reportes: S.reports, perfil: S.perfil, zonas: S.zonas, deleted: S.deleted }; }
 // Llegó lo de la cuenta (ya mezclado con lo de este celular): se guarda aquí sin volver a subirlo
 function cloudApply(d) {
   const scChanged = JSON.stringify(S.shortcuts) !== JSON.stringify(d.atajos);
-  S.favs = d.favs; S.trips = d.trips; S.shortcuts = d.atajos; S.reports = d.reportes; S.deleted = d.deleted;
+  S.favs = d.favs; S.trips = d.trips; S.shortcuts = d.atajos; S.reports = d.reportes; S.deleted = d.deleted; S.perfil = d.perfil; S.zonas = d.zonas;
+  store.set('cb.perfil', S.perfil); store.set('cb.zonas', S.zonas);
   store.set('cb.favs', S.favs); store.set('cb.trips', S.trips); store.set('cb.atajos', S.shortcuts); store.set('cb.reportes', S.reports); store.set('cb.deleted', S.deleted);
   SV.refresh();
   if (scChanged && S.baseGraph) { applyShortcuts(); if (S.routes && !S.nav && !S.edit && !S.draw) computeRoutes(false); }
@@ -1148,21 +1198,30 @@ function cloudApply(d) {
 }
 function cloudState(st) {
   S.syncState = st;
-  if (savedOpen()) showSavedSheet();
+  if (savedOpen() || ($('sheet').dataset.view === 'perfil' && !$('sheet').classList.contains('hidden') && !cloud?.user())) showSavedSheet();
 }
 async function initCloud() {
   if (!FIREBASE_CONFIG) return;
   try {
     const m = await import('./cloud.js');
     cloud = m;
-    await m.initCloud(FIREBASE_CONFIG, { getLocal: cloudLocal, apply: cloudApply, onState: cloudState, onUser: SV.syncCloud, toast });
-    SV.syncCloud();
+    await m.initCloud(FIREBASE_CONFIG, { getLocal: cloudLocal, apply: cloudApply, onState: cloudState, onUser: () => { SV.onUser(); CM.onUser(); }, toast });
+    SV.syncCloud(); CM.syncCloud();
   } catch (e) {
     console.warn('Cuenta no disponible', e);
     cloud = null;
     cloudState('No se pudo conectar con la cuenta (¿sin internet?)');
   }
 }
+// Al volver el internet o la app: se conecta si no se pudo antes, y llegan los reportes nuevos
+let lastCloud = 0;
+function cloudAgain() {
+  if (!FIREBASE_CONFIG || !S.graph || Date.now() - lastCloud < 60000) return;
+  lastCloud = Date.now();
+  if (cloud) { SV.syncCloud(); CM.syncCloud(); } else initCloud();
+}
+window.addEventListener('online', cloudAgain);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudAgain(); });
 function removeWithUndo(list, id, save, label, rerender) {
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return;
@@ -1175,11 +1234,11 @@ function removeWithUndo(list, id, save, label, rerender) {
   } });
 }
 
-// ------------------------------------------------------------------ Atajos propios
+// ------------------------------------------------------------------ Atajos: los propios y los de otros que ya están confirmados
 function applyShortcuts() {
   S.names.n.length = S.baseNamesLen;
   S.legCache = new Map(); // el grafo cambia: las rutas guardadas en caché ya no sirven
-  const res = S.baseGraph.withShortcuts(S.shortcuts.map((s) => ({ id: s.id, name: s.name, coords: s.coords })), S.names);
+  const res = S.baseGraph.withShortcuts([...S.shortcuts.map((s) => ({ id: s.id, name: s.name, coords: s.coords })), ...CM.graphShortcuts()], S.names);
   S.graph = res.graph;
   if (S.event) S.graph.setEvent(S.event.sure.map((t) => t.coords));
   S.scFailed = res.failed;
@@ -1297,6 +1356,7 @@ function shortcutText(sc) {
     '```geojson\n' + JSON.stringify(shortcutFeature(sc)) + '\n```\n\nPara incluirlo para todos, un mantenedor del proyecto agrega la etiqueta `aprobado`.';
 }
 function showShareSheet(sc) {
+  if (FIREBASE_CONFIG || cloud) return CM.showPublish(sc);
   showSheet(`<div class="place"><div class="title">¿Lo compartimos con todos?</div>
     <div class="sub">«${esc(sc.name)}» ya funciona en tu celular. Si lo propones y se aprueba, quedará para todos los ciclistas en la siguiente actualización del mapa.</div>
     <div class="row"><button class="btn-primary" data-act="scgithub" data-id="${sc.id}">Proponer en GitHub</button><button class="btn-secondary" data-act="sctext" data-id="${sc.id}">Enviar por otra app</button></div>
@@ -1329,7 +1389,7 @@ const viaCount = (v) => v.reduce((n, a) => n + (a?.length || 0), 0);
 const round6 = (ll) => [+ll[0].toFixed(6), +ll[1].toFixed(6)];
 const canEditRoute = () => !!(S.routes && S.routes[S.selected] && !S.nav && !S.draw && !S.pick && !S.busy && $('search').classList.contains('hidden'));
 // Puntos de paso de la ruta que se está viendo (si es una recomendada, se modifica desde cero)
-const viewedVias = () => (S.selected === 'custom' ? S.vias : []);
+const viewedVias = () => (S.selected === 'custom' ? S.vias : S.selected === 'ciclistas' ? [S.routes?.ciclistas?.vias || []] : []);
 
 function clearVias() {
   if (S.selected === 'custom') S.selected = S.customBase || 'segura';
@@ -1360,7 +1420,7 @@ function viasWithMove(leg, j, ll) { const v = cloneVias(S.vias); v[leg][j] = ll;
 function commitVias(vias, msg) {
   if (viaCount(vias) > MAX_VIAS) { toast(`Máximo ${MAX_VIAS} puntos de paso`); drawRoutes(); return; }
   pushHistory();
-  if (S.selected !== 'custom') S.customBase = S.selected;
+  if (S.selected !== 'custom') S.customBase = profileOf(S.selected);
   S.vias = vias.map((a) => a.map(round6));
   if (hasVias()) S.selected = 'custom';
   else { S.selected = S.customBase || 'segura'; S.customBase = null; }
@@ -1628,7 +1688,7 @@ $('sheet').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id;
-  if (SV.act(act, id)) return;
+  if (SV.act(act, id) || CM.act(act, id)) return;
   if (act === 'start') startNav();
   else if (act === 'close') resetTrip();
   else if (act === 'event') showEventSheet();
@@ -1651,7 +1711,7 @@ $('sheet').addEventListener('click', (ev) => {
   else if (act === 'editfav') { const f = byId(S.favs, id); if (f) { showFavSheet(favPoint(f), f); favDraft.fromSaved = true; } }
   else if (act === 'delfav') removeWithUndo(S.favs, id, saveFavs, 'Lugar', showSavedSheet);
   else if (act === 'opentrip') { const t = byId(S.trips, id); if (t) openTrip(t); }
-  else if (act === 'deltrip') removeWithUndo(S.trips, id, saveTrips, 'Ruta', showSavedSheet);
+  else if (act === 'deltrip') { CM.deleting(byId(S.trips, id)); removeWithUndo(S.trips, id, saveTrips, 'Ruta', showSavedSheet); }
   else if (act === 'draw') startDraw();
   else if (act === 'drawfrom') { const p = S.tapped; startDraw(); if (p && S.draw) { S.draw.pts.push([p.lon, p.lat]); updateDraft(); } }
   else if (act === 'viahere') { const p = S.tapped; tempMarker.remove(); if (p && S.routes) commitVias(viasWithInsert(viewedVias(), insertPos(llOf(p)), llOf(p)), 'La ruta ahora pasa por ese punto'); }
@@ -1665,7 +1725,7 @@ $('sheet').addEventListener('click', (ev) => {
   else if (act === 'resetvias') resetVias();
   else if (act === 'showsc') { const s = byId(S.shortcuts, id); if (s) { hideSheet(); const bb = new maplibregl.LngLatBounds(s.coords[0], s.coords[0]); s.coords.forEach((c) => bb.extend(c)); map.fitBounds(bb, { padding: 80, maxZoom: 17.5 }); } }
   else if (act === 'sharesc') { const s = byId(S.shortcuts, id); if (s) showShareSheet(s); }
-  else if (act === 'delsc') removeWithUndo(S.shortcuts, id, saveShortcuts, 'Atajo', () => { applyShortcuts(); showSavedSheet(); });
+  else if (act === 'delsc') { CM.deleting(byId(S.shortcuts, id)); removeWithUndo(S.shortcuts, id, saveShortcuts, 'Atajo', () => { applyShortcuts(); showSavedSheet(); }); }
   else if (act === 'scsave') saveShortcutFromSheet();
   else if (act === 'scback') { hideSheet(); $('drawActions').classList.remove('hidden'); setSheetHeight(); }
   else if (act === 'scgithub') { const s = byId(S.shortcuts, id); if (s) { proposeOnGitHub(s); hideSheet(); } }
@@ -1734,6 +1794,8 @@ map.on('click', (ev) => {
   if (S.pick) { const t = S.pick; S.pick = null; if (t === 'report') SV.picked(ll); else setPoint(t, p); return; }
   const sv = SV.hit(ev.point);
   if (sv) { tempMarker.remove(); SV.showItem(sv); return; }
+  const sca = CM.hit(ev.point);
+  if (sca) { tempMarker.remove(); CM.showAtajo(sca); return; }
   S.tapped = p;
   tempMarker.setLngLat(ll).addTo(map);
   const canStop = S.to && S.stops.length < MAX_STOPS;
@@ -1743,7 +1805,7 @@ map.on('click', (ev) => {
     ${canVia ? '<button class="link" data-act="viahere">↪ Pasar por aquí (sin parar)</button>' : ''}
     <button class="link" data-act="favtap">☆ Guardar como lugar favorito</button>
     <button class="link" data-act="drawfrom">✏️ Dibujar un atajo desde aquí (parque, andén…)</button>
-    <button class="link" data-act="reporthere">🔧 Reportar un mecánico o taller aquí</button></div>`);
+    <button class="link" data-act="reporthere">🔧 Reportar un mecánico, taller o parqueadero aquí</button></div>`);
 });
 
 // ------------------------------------------------------------------ Búsqueda
@@ -2018,11 +2080,15 @@ function startNav() {
   setSheetHeight();
   requestWakeLock();
   if (S.voice) speak(S.nav.man[0].text);
+  SV.rideStart();
+  CM.rideStart(r, S.selected);
   if (SIM) startSim(r);
   else startGeo(false);
   navTick();
 }
 function endNav(arrived) {
+  const total = S.nav?.cum?.[S.nav.cum.length - 1] || 0;
+  const most = arrived || (total > 0 && (S.nav.lastAlong || 0) > 0.6 * total); // se recorrió casi toda
   S.nav = null;
   document.body.classList.remove('navigating');
   hideSheet();
@@ -2042,10 +2108,14 @@ function endNav(arrived) {
   if (arrived) { resetTrip(); setPlan(null, false); toast('¡Llegaste! Buen pedaleo 🚲', 4000); }
   else if (S.routes) { if (S.rerouted) computeRoutes(false); else { drawRoutes(); renderRouteSheet(); } }
   S.rerouted = false;
+  const ms = arrived ? 4500 : 1200;
+  if (!CM.rideEnd(ms, most)) SV.rideEnd(ms);
 }
 function navTick() {
   if (!S.nav) return;
   if (!S.me) { $('navDist').textContent = 'Esperando GPS…'; $('navInstr').textContent = 'Sal a un lugar despejado'; $('navIcon').innerHTML = MAN_ICON.depart; return; }
+  SV.rideTick(S.me);
+  CM.rideTick(S.me);
   const st = S.nav.update(S.me.ll, S.me.acc);
   if (st.arrived) {
     $('navIcon').innerHTML = MAN_ICON.arrive;
@@ -2185,8 +2255,8 @@ async function boot() {
     await new Promise((r) => setTimeout(r, 20));
     S.baseGraph = S.graph = graph; S.names = names; S.baseNamesLen = names.n.length; S.cvGeo = cv;
     S.index = new StreetIndex(graph, names);
-    if (S.shortcuts.length) applyShortcuts();
-    else setGeo('bikenet', graph.bikeNetworkGeoJSON());
+    applyShortcuts(); // también dibuja la red
+    CM.refresh();
     setGeo('ciclovia', cv);
     // El logo de Sotelo Industries se ve al menos 1,5 s, aunque el mapa ya esté guardado en el celular
     await new Promise((r) => setTimeout(r, Math.max(0, 1500 - performance.now())));
@@ -2242,11 +2312,21 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 SV.init({ S, map, $, esc, toast, store, uid, showSheet, hideSheet, restoreSheet, setGeo, nearbyLabel, inBogota, tempMarker, removeWithUndo,
-  saveReports, showSavedSheet, detour: navDetour, cloud: () => cloud, MAX_STOPS, REPO });
+  saveReports, showSavedSheet, googleBtn, detour: navDetour, cloud: () => cloud, cloudOn: () => !!(FIREBASE_CONFIG || cloud), MAX_STOPS, REPO });
+CM.init({ S, map, $, esc, toast, store, uid, nowIso, showSheet, hideSheet, restoreSheet, setGeo, empty, nearbyLabel, saveTrips, saveShortcuts, savePerfil, saveZonas, showSavedSheet, googleBtn,
+  cloud: () => cloud, cloudOn: () => !!(FIREBASE_CONFIG || cloud), reportsHtml: SV.reportsHtml, dropCom,
+  busy: () => !!(S.nav || S.edit || S.draw), recompute: () => { if (S.routes) computeRoutes(false); },
+  regraph: () => { if (!S.baseGraph) return; applyShortcuts(); if (S.routes) computeRoutes(false); },
+  loopOf: (r) => routeIssues(r).find((x) => x.type === 'loop')?.extra || 0,
+  places: () => routePoints() || [], // salida, paradas y llegada
+  // Encuadra una línea, si la hoja deja espacio para verla
+  fit: (pts) => { const p = mapPadding(); if (window.innerHeight - p.top - p.bottom < 140) return; const b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach((q) => b.extend(q)); map.fitBounds(b, { padding: p, duration: 600 }); },
+  lineFC: (pts) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] }),
+  perfilChanged: () => { if ($('sheet').dataset.view === 'perfil' && !$('sheet').classList.contains('hidden') && document.activeElement?.id !== 'cmAlias') CM.showProfile(); } });
 updateMarkers();
 boot();
 
 // Para depurar desde la consola
 window.CB = S;
 window.CBmap = map;
-window.CBdebug = { navTick: () => navTick(), stopSim: () => clearInterval(simTimer), applyShortcuts, startDraw, startEdit, commitVias, viasWithInsert, insertPos, routeIssues, goStep, planReturn };
+window.CBdebug = { CM, computeRoutes, setCloud: (m) => { cloud = m; return Promise.all([SV.syncCloud(), CM.syncCloud()]); }, navTick: () => navTick(), stopSim: () => clearInterval(simTimer), applyShortcuts, startDraw, startEdit, commitVias, viasWithInsert, insertPos, routeIssues, goStep, planReturn };

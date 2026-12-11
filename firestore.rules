@@ -1,7 +1,10 @@
 rules_version = '2';
-// Cada persona solo puede leer y escribir su propio documento (sus lugares, rutas, atajos y reportes).
+// Cada persona solo puede leer y escribir su propio documento (sus lugares, rutas, atajos, reportes y perfil).
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Ver es libre; publicar, confirmar, votar o decir que algo ya no está pide la cuenta de Google
+    function google() { return request.auth != null && 'google.com' in request.auth.token.firebase.identities; }
+
     match /users/{uid} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
@@ -11,42 +14,119 @@ service cloud.firestore {
         && request.resource.data.updated is string
         && request.resource.data.v is int;
     }
-    // Mecánicos de la calle y talleres que reportan los ciclistas: los lee todo el mundo.
+    // Mecánicos, talleres y cicloparqueaderos que reportan los ciclistas: los lee todo el mundo; reporta o confirma quien entró con Google.
+    // Con base == true el documento solo guarda las confirmaciones de un taller que ya viene en el mapa.
     match /reportes/{id} {
-      function entro() { return request.auth != null; }
-      function valido(d) {
-        return d.keys().hasOnly(['tipo', 'lon', 'lat', 'nombre', 'serv', 'dias', 'horas', 'uid', 'si', 'no', 'borrado', 'creado', 'visto', 'cambio'])
-          && d.tipo in ['mecanico', 'taller', 'aire']
+      function nuevo() { return request.resource.data; }
+      function mio() { return resource.data.get('uid', '') == request.auth.uid; }
+      function cambia() { return nuevo().diff(resource.data).affectedKeys(); }
+      function datosBien(d) {
+        return d.keys().hasOnly(['tipo', 'lon', 'lat', 'nombre', 'serv', 'dias', 'horas', 'uid', 'si', 'no', 'ultNo', 'borrado', 'creado', 'visto', 'cambio'])
+          && d.tipo in ['mecanico', 'taller', 'aire', 'parq']
           && d.lon is number && d.lon > -74.25 && d.lon < -73.98
           && d.lat is number && d.lat > 4.45 && d.lat < 4.84
           && d.nombre is string && d.nombre.size() <= 60
-          && d.serv is list && d.serv.hasOnly(['pinchazos', 'aire', 'frenos', 'repuestos']) && d.serv.size() <= 4
+          && d.serv is list && d.serv.hasOnly(['pinchazos', 'aire', 'frenos', 'repuestos', 'gratis', 'vigilado', 'cubierto']) && d.serv.size() <= 4
           && d.dias is list && d.dias.hasOnly(['semana', 'sabado', 'domingo']) && d.dias.size() <= 3
           && d.horas is list && d.horas.hasOnly(['manana', 'tarde', 'noche']) && d.horas.size() <= 3
-          && d.borrado is bool && d.cambio == request.time;
+          && d.borrado is bool;
       }
-      function cambia() { return request.resource.data.diff(resource.data).affectedKeys(); }
-      // Quien lo reportó lo corrige o lo borra, sin tocar las confirmaciones
+      // Reporte nuevo
+      function reporta() {
+        return id.matches('r[a-z0-9]{6,30}') && datosBien(nuevo()) && nuevo().uid == request.auth.uid
+          && nuevo().si == 0 && nuevo().no == 0 && nuevo().ultNo == '' && nuevo().borrado == false
+          && nuevo().creado == request.time && nuevo().visto == request.time;
+      }
+      // Primera confirmación de un taller que ya viene en el mapa
+      function primera() {
+        return id.matches('[nw][0-9]{1,15}|r[a-z0-9]{6,30}')
+          && nuevo().keys().hasOnly(['base', 'si', 'no', 'ultNo', 'visto', 'cambio']) && nuevo().base == true
+          && ((nuevo().si == 1 && nuevo().no == 0 && nuevo().ultNo == '' && nuevo().visto == request.time)
+            || (nuevo().si == 0 && nuevo().no == 1 && nuevo().ultNo == request.auth.uid && nuevo().visto == null));
+      }
+      // Quien lo reportó lo corrige (y con eso dice que sigue ahí) o lo borra
       function corrige() {
-        return resource.data.uid == request.auth.uid && !cambia().hasAny(['uid', 'si', 'no', 'creado', 'visto']);
+        return mio() && !cambia().hasAny(['uid', 'si', 'creado']) && datosBien(nuevo())
+          && nuevo().no == 0 && nuevo().ultNo == '' && nuevo().visto == request.time;
       }
-      // Cualquiera confirma que sigue ahí o avisa que ya no está, una sola vez
-      function vota() {
-        let yo = /databases/$(database)/documents/reportes/$(id)/votos/$(request.auth.uid);
-        return !exists(yo) && existsAfter(yo)
-          && ((getAfter(yo).data.v == 1 && cambia().hasOnly(['si', 'visto', 'cambio']) && request.resource.data.si == resource.data.si + 1 && request.resource.data.visto == request.time)
-            || (getAfter(yo).data.v == -1 && cambia().hasOnly(['no', 'cambio']) && request.resource.data.no == resource.data.no + 1));
+      function borra() { return mio() && cambia().hasOnly(['borrado', 'cambio']) && nuevo().borrado == true; }
+      // "Sigue ahí": vuelve a empezar la cuenta de los que dicen que no. Lo que diga quien lo reportó no suma
+      function confirma() {
+        return cambia().hasOnly(['si', 'no', 'ultNo', 'visto', 'cambio'])
+          && nuevo().si == resource.data.si + (mio() ? 0 : 1)
+          && nuevo().no == 0 && nuevo().ultNo == '' && nuevo().visto == request.time;
+      }
+      // "Ya no está": la misma persona no puede decirlo dos veces seguidas
+      function niega() {
+        return cambia().hasOnly(['no', 'ultNo', 'cambio'])
+          && nuevo().no == resource.data.no + 1
+          && resource.data.ultNo != request.auth.uid && nuevo().ultNo == request.auth.uid;
       }
       allow read: if true;
-      allow create: if entro() && valido(request.resource.data) && request.resource.data.uid == request.auth.uid
-        && request.resource.data.si == 0 && request.resource.data.no == 0 && request.resource.data.borrado == false
-        && request.resource.data.creado == request.time && request.resource.data.visto == request.time;
-      allow update: if entro() && valido(request.resource.data) && (corrige() || vota());
-      match /votos/{uid} {
-        allow read: if entro() && request.auth.uid == uid;
-        allow create: if entro() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['v', 't'])
-          && request.resource.data.v in [1, -1] && request.resource.data.t == request.time;
+      allow create: if google() && nuevo().cambio == request.time && (reporta() || primera());
+      allow update: if google() && nuevo().cambio == request.time && (corrige() || borra() || confirma() || niega());
+    }
+    // Atajos y recorridos compartidos: los lee todo el mundo; los publica y los vota quien entró con Google.
+    // Cada voto deja un documento en votos/{uid}, así cada quien vota una sola vez y los contadores no se pueden inventar.
+    function vota(col, id) {
+      let antes = resource.data;
+      let ahora = request.resource.data;
+      return google() && antes.borrado == false && !exists(/databases/$(database)/documents/$(col)/$(id)/votos/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/$(col)/$(id)/votos/$(request.auth.uid))
+        && ahora.diff(antes).affectedKeys().hasOnly(['si', 'no', 'cambio'])
+        && ahora.si == antes.si + (getAfter(/databases/$(database)/documents/$(col)/$(id)/votos/$(request.auth.uid)).data.si ? 1 : 0)
+        && ahora.no == antes.no + (getAfter(/databases/$(database)/documents/$(col)/$(id)/votos/$(request.auth.uid)).data.si ? 0 : 1);
+    }
+    function votoBien(uid) {
+      return google() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['si', 't'])
+        && request.resource.data.si is bool && request.resource.data.t == request.time;
+    }
+    function nace(d) { return d.si == 0 && d.no == 0 && d.borrado == false && d.cambio == request.time; }
+
+    match /atajos/{id} {
+      function textos(d) {
+        return d.nombre is string && d.nombre.size() <= 40 && d.nota is string && d.nota.size() <= 120
+          && d.autor is string && d.autor.size() <= 24;
       }
+      function mio() { return request.auth != null && resource.data.uid == request.auth.uid; }
+      allow read: if true;
+      allow create: if google() && id.matches('a[a-z0-9]{6,30}') && nace(request.resource.data) && textos(request.resource.data)
+        && request.resource.data.keys().hasOnly(['linea', 'nombre', 'nota', 'autor', 'uid', 'si', 'no', 'borrado', 'cambio'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.linea is string && request.resource.data.linea.size() >= 6 && request.resource.data.linea.size() <= 2000;
+      // Su dueño puede corregir los textos o borrarlo, pero no mover el trazado que otros ya confirmaron
+      allow update: if request.resource.data.cambio == request.time && (
+        (mio() && resource.data.borrado == false && textos(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'nota', 'autor', 'cambio']))
+        || (mio() && request.resource.data.borrado == true && request.resource.data.linea == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['linea', 'borrado', 'cambio']))
+        || (!mio() && vota('atajos', id)));
+      match /votos/{uid} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if votoBien(uid);
+      }
+    }
+
+    // Recorridos: solo el tramo del medio, sin nombre, horario ni dueño a la vista. Quién lo compartió queda en duenos/{id}.
+    match /rutas/{id} {
+      function mia() { return request.auth != null && get(/databases/$(database)/documents/duenos/$(id)).data.uid == request.auth.uid; }
+      allow read: if true;
+      allow create: if google() && id.matches('v[a-z0-9]{6,30}') && nace(request.resource.data)
+        && request.resource.data.keys().hasOnly(['linea', 'largo', 'si', 'no', 'borrado', 'cambio'])
+        && request.resource.data.linea is string && request.resource.data.linea.size() >= 10 && request.resource.data.linea.size() <= 8000
+        && request.resource.data.largo is int && request.resource.data.largo >= 1000 && request.resource.data.largo <= 150000
+        && getAfter(/databases/$(database)/documents/duenos/$(id)).data.uid == request.auth.uid;
+      allow update: if request.resource.data.cambio == request.time && (
+        (mia() && request.resource.data.borrado == true && request.resource.data.linea == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['linea', 'borrado', 'cambio']))
+        || (!mia() && vota('rutas', id)));
+      match /votos/{uid} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if votoBien(uid);
+      }
+    }
+    match /duenos/{id} {
+      allow create: if google() && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == request.auth.uid;
     }
     match /{document=**} {
       allow read, write: if false;

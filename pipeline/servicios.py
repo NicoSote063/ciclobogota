@@ -154,7 +154,7 @@ def osm_services(pbf):
             h = re.sub(rf"\b{a}\b", b, h)
         return clean(h, 80)
 
-    def add(t, oid, lon, lat, year):
+    def add(t, oid, lon, lat, fecha):
         lon, lat = round(lon, 5), round(lat, 5)
         if not inside(lon, lat):
             return
@@ -169,10 +169,10 @@ def osm_services(pbf):
             cap = re.match(r"\d+", t.get("capacity", ""))
             parq.append([lon, lat, name, addr, hours(t), int(cap.group()) if cap else 0, 0, 1 if t.get("access") == "customers" else 0, "o"])
         elif t.get("shop") == "bicycle" or t.get("amenity") == "bicycle_repair_station" or t.get("craft") == "bicycle_repair":
-            years.append(year)
-            if year < TALLER_DESDE:
+            years.append(fecha.year)
+            if fecha.year < TALLER_DESDE:
                 return
-            d = {"id": oid, "tipo": "taller", "lon": lon, "lat": lat, "n": name}
+            d = {"id": oid, "tipo": "taller", "lon": lon, "lat": lat, "n": name, "f": fecha.strftime("%Y-%m-%d")}
             for k, v in (("d", addr), ("h", hours(t)), ("tel", clean(t.get("phone") or t.get("contact:phone"), 30))):
                 if v:
                     d[k] = v
@@ -183,7 +183,7 @@ def osm_services(pbf):
     class Handler(osmium.SimpleHandler):
         def node(self, nd):
             if nd.tags and nd.location.valid():
-                add({x.k: x.v for x in nd.tags}, f"n{nd.id}", nd.location.lon, nd.location.lat, nd.timestamp.year)
+                add({x.k: x.v for x in nd.tags}, f"n{nd.id}", nd.location.lon, nd.location.lat, nd.timestamp)
 
         def way(self, wy):
             t = {x.k: x.v for x in wy.tags}
@@ -193,7 +193,7 @@ def osm_services(pbf):
                 pts = [(n.lon, n.lat) for n in wy.nodes]
             except osmium.InvalidLocationError:
                 return
-            add(t, f"w{wy.id}", sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), wy.timestamp.year)
+            add(t, f"w{wy.id}", sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), wy.timestamp)
 
     # Se lee en memoria: osmium no abre rutas con tildes en Windows
     with open(pbf, "rb") as f:

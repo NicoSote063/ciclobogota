@@ -1,11 +1,11 @@
 // CicloBogotá – service worker: funciona sin conexión y se actualiza sola.
-const SHELL = 'cb-shell-v11';
+const SHELL = 'cb-shell-v12';
 const DATA = 'cb-data';
 const TILES = 'cb-tiles';
 const MAX_TILES = 4000;
 const SHELL_FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/graph.js', 'js/geocode.js', 'js/holidays.js', 'js/nav.js',
-  'js/cloud.js', 'js/firebase-config.js', 'js/servicios.js',
+  'js/cloud.js', 'js/firebase-config.js', 'js/servicios.js', 'js/comunidad.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/sotelo-simbolo.svg', 'icons/sotelo-logo.svg',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
