@@ -182,11 +182,11 @@ const rowHtml = ({ x, d }) => `<li><button class="main" data-act="svopen" data-i
 // Lo más cercano: talleres (¿se pinchó?) y cicloparqueaderos (del destino, si hay ruta)
 export function showNear() {
   const { S } = C, h = here();
-  const tal = near(h.ll, isRepair, 5), dest = S.to ? [S.to.lon, S.to.lat] : null;
+  const tal = near(h.ll, isRepair, 5, 5000), dest = S.to ? [S.to.lon, S.to.lat] : null;
   const par = near(dest || h.ll, isPublicParq, 3);
   C.showSheet(`<div class="sheet-head"><h3>🔧 ¿Se pinchó?</h3></div>
     <button class="btn-primary sv-report" data-act="report">📣 Reportar un mecánico o taller</button>
-    <h4>Talleres ${h.mine ? 'cerca de ti' : 'cerca del centro del mapa'}</h4><ul class="list">${tal.map(rowHtml).join('') || '<p class="empty">No hay talleres en el mapa.</p>'}</ul>
+    <h4>Talleres ${h.mine ? 'cerca de ti' : 'cerca del centro del mapa'}</h4><ul class="list">${tal.map(rowHtml).join('') || '<p class="empty">No conocemos talleres a menos de 5 km. Si ves uno, repórtalo.</p>'}</ul>
     <h4>Cicloparqueaderos ${dest ? 'cerca de tu destino' : h.mine ? 'cerca de ti' : ''}</h4><ul class="list">${par.map(rowHtml).join('')}</ul>
     <div class="sheet-actions"><button class="btn-secondary" data-act="closesheet">Cerrar</button></div>`);
 }

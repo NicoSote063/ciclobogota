@@ -35,7 +35,7 @@ Aplicación web para el celular que calcula **rutas en bicicleta por Bogotá**. 
 |---|---|---|
 | [IDU – Red de Biciusuarios](https://datosabiertos.bogota.gov.co/dataset/red-biciusuarios-bogota-d-c) | Tipo oficial de cada tramo (ciclorruta, bicicarril, vía compartida…). Se publica cada trimestre. | CC BY 4.0 |
 | [IDRD – Ciclovía](https://datosabiertos.bogota.gov.co/dataset/ciclovia-bogota-d-c-area-urbana) | Los 16 corredores de la Ciclovía y su horario. | CC BY 4.0 |
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Todas las calles, para poder llegar a cualquier dirección, los semáforos y los talleres y tiendas de bicicletas. | ODbL |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Todas las calles, para poder llegar a cualquier dirección, los semáforos y los talleres y tiendas de bicicletas actualizados desde 2023. | ODbL |
 | [Secretaría de Movilidad – Cicloparqueaderos](https://datosabiertos.bogota.gov.co/dataset/cicloparqueadero-sdm-bogota-d-c) | Los cicloparqueaderos registrados: horario, cupos y sello de calidad. Se completan con los de OpenStreetMap. | CC BY 4.0 |
 | [`pipeline/talleres.geojson`](pipeline/talleres.geojson) | Mecánicos de la calle y talleres de la comunidad aprobados. | ODbL / CC BY 4.0 |
 | [`pipeline/atajos.geojson`](pipeline/atajos.geojson) | Atajos de la comunidad aprobados. | ODbL / CC BY 4.0 |

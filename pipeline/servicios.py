@@ -4,7 +4,7 @@ Servicios para ciclistas que se ven en el mapa: cicloparqueaderos y talleres (da
 
   - Cicloparqueaderos: Secretaría Distrital de Movilidad (datos abiertos, CC BY 4.0). Se completan con los
     de OpenStreetMap que queden lejos de uno oficial.
-  - Talleres y tiendas de bicicletas: OpenStreetMap (no existe un directorio oficial; la lista de
+  - Talleres y tiendas de bicicletas: OpenStreetMap, solo los editados desde TALLER_DESDE (no existe un directorio oficial; la lista de
     ciclotalleres de la Alcaldía es de 2022 y se descartó por desactualizada).
   - Mecánicos de la calle: los que reporta la comunidad desde la app (pipeline/talleres.geojson).
 
@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 import fetch  # noqa: E402
 
 PARQ_PACKAGE = "cicloparqueadero-sdm-bogota-d-c"
+TALLER_DESDE = 2023  # los talleres de OSM que nadie edita desde antes de este año se dejan por fuera: pueden haber cerrado
 S, W, N, E = fetch.BBOX
 KX, KY = math.cos(math.radians(4.65)) * 111320.0, 110574.0
 
@@ -145,7 +146,7 @@ def parking(cache, refresh):
 def osm_services(pbf):
     """Parqueaderos y talleres de OpenStreetMap: ([fila de parqueadero], [taller])."""
     import osmium
-    parq, tal = [], []
+    parq, tal, years = [], [], []
 
     def hours(t):
         h = t.get("opening_hours", "")
@@ -153,7 +154,7 @@ def osm_services(pbf):
             h = re.sub(rf"\b{a}\b", b, h)
         return clean(h, 80)
 
-    def add(t, oid, lon, lat):
+    def add(t, oid, lon, lat, year):
         lon, lat = round(lon, 5), round(lat, 5)
         if not inside(lon, lat):
             return
@@ -168,6 +169,9 @@ def osm_services(pbf):
             cap = re.match(r"\d+", t.get("capacity", ""))
             parq.append([lon, lat, name, addr, hours(t), int(cap.group()) if cap else 0, 0, 1 if t.get("access") == "customers" else 0, "o"])
         elif t.get("shop") == "bicycle" or t.get("amenity") == "bicycle_repair_station" or t.get("craft") == "bicycle_repair":
+            years.append(year)
+            if year < TALLER_DESDE:
+                return
             d = {"id": oid, "tipo": "taller", "lon": lon, "lat": lat, "n": name}
             for k, v in (("d", addr), ("h", hours(t)), ("tel", clean(t.get("phone") or t.get("contact:phone"), 30))):
                 if v:
@@ -179,7 +183,7 @@ def osm_services(pbf):
     class Handler(osmium.SimpleHandler):
         def node(self, nd):
             if nd.tags and nd.location.valid():
-                add({x.k: x.v for x in nd.tags}, f"n{nd.id}", nd.location.lon, nd.location.lat)
+                add({x.k: x.v for x in nd.tags}, f"n{nd.id}", nd.location.lon, nd.location.lat, nd.timestamp.year)
 
         def way(self, wy):
             t = {x.k: x.v for x in wy.tags}
@@ -189,11 +193,13 @@ def osm_services(pbf):
                 pts = [(n.lon, n.lat) for n in wy.nodes]
             except osmium.InvalidLocationError:
                 return
-            add(t, f"w{wy.id}", sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+            add(t, f"w{wy.id}", sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), wy.timestamp.year)
 
     # Se lee en memoria: osmium no abre rutas con tildes en Windows
     with open(pbf, "rb") as f:
         Handler().apply_buffer(f.read(), "osm.pbf", locations=True, idx="flex_mem")
+    if years and max(years) < 2005:  # sin fechas no se sabe cuáles están viejos: mejor conservar los datos anteriores
+        raise RuntimeError("el extracto de OSM no trae la fecha de edición de cada elemento")
     return parq, tal
 
 

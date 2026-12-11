@@ -1937,7 +1937,7 @@ function renderAbout() {
     <li><b>Calles y semáforos:</b> © colaboradores de OpenStreetMap (ODbL), ${d(f.osm.fecha)}.</li>
     <li><b>Atajos:</b> ${e.atajos ?? 0} propuestos por la comunidad${S.shortcuts.length ? ` y ${S.shortcuts.length} tuyos` : ''}.</li>
     ${SV.sources() ? `<li><b>Cicloparqueaderos:</b> ${esc(SV.sources().fuentes.parqueaderos.organizacion || 'Secretaría de Movilidad')}, actualizados el ${d(SV.sources().fuentes.parqueaderos.actualizado + 'T12:00')} (CC BY 4.0), más los de OpenStreetMap.</li>
-    <li><b>Talleres:</b> OpenStreetMap y los que reportan los ciclistas.</li>` : ''}
+    <li><b>Talleres:</b> los de OpenStreetMap actualizados desde 2023 y los que reportan los ciclistas.</li>` : ''}
     <li><b>Mapa base:</b> OpenFreeMap · OpenMapTiles.</li>
     <li><b>Búsqueda de lugares:</b> Photon (komoot), datos de OpenStreetMap.</li></ul>
     <p class="small">Red en la app: ${e.km_segregada} km de ciclorruta, ${e.km_bicicarril} km de bicicarril y ${e.km_compartida} km de vía compartida
